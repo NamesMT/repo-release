@@ -24,7 +24,7 @@ export interface ProcessPackageConfig {
 
 function packageLatestVersion(name: string, cwd: string): string | undefined {
   const prefix = `${name}@`
-  return git(['tag', '--list', `${prefix}*`], cwd)
+  return git(['tag', '--merged', 'HEAD', '--list', `${prefix}*`], cwd)
     .split('\n')
     .filter(tag => tag.startsWith(prefix) && semver.valid(tag.slice(prefix.length)))
     .sort((a, b) => semver.rcompare(a.slice(prefix.length), b.slice(prefix.length)))[0]

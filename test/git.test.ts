@@ -55,12 +55,16 @@ it('releases only selected files and ignores malformed tags', async () => {
   writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', private: true }))
   git('add', '.')
   git('commit', '-qm', 'fix: update demo')
+  // A newer release on a descendant branch already contains this fix.
+  const future = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'feat: next major')
+  git('tag', '-a', 'demo@2.0.0', '-m', 'next major', future)
   writeFileSync(join(root, 'other'), 'unrelated staged change')
   git('add', 'other')
   const config = { path, cwd: root, name: 'demo', github: false, version: '1.0.1' }
   await processPackage(config)
   expect(git('status', '--porcelain')).toBe('M  other')
   await processPackage({ ...config, release: true, publish: true })
+  expect(git('show', 'HEAD:a package/CHANGELOG.md')).toMatch(/update demo/i)
   expect(npmPublish).not.toHaveBeenCalled()
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
   expect(git('diff', '--cached', '--name-only')).toBe('other')

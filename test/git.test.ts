@@ -2,9 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getGitDiff } from '../src/git'
+import { npmPublish } from '../src/npm'
 import { processPackage } from '../src/package'
+
+vi.mock('../src/npm', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/npm')>()
+  return { ...actual, npmPublish: vi.fn() }
+})
 
 let root: string
 function git(...args: string[]): string {
@@ -46,7 +52,7 @@ it('releases only selected files and ignores malformed tags', async () => {
   const path = join(root, 'a package')
   git('remote', 'add', 'origin', 'https://github.com/example/fixture.git')
   git('tag', 'demo@preview')
-  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', private: true }))
   git('add', '.')
   git('commit', '-qm', 'fix: update demo')
   writeFileSync(join(root, 'other'), 'unrelated staged change')
@@ -54,8 +60,25 @@ it('releases only selected files and ignores malformed tags', async () => {
   const config = { path, cwd: root, name: 'demo', github: false, version: '1.0.1' }
   await processPackage(config)
   expect(git('status', '--porcelain')).toBe('M  other')
-  await processPackage({ ...config, release: true })
+  await processPackage({ ...config, release: true, publish: true })
+  expect(npmPublish).not.toHaveBeenCalled()
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
   expect(git('diff', '--cached', '--name-only')).toBe('other')
   expect(git('show', '--format=', '--name-only')).toBe('a package/CHANGELOG.md\na package/package.json')
+})
+
+it('checks versions and existing tags before changing any files', async () => {
+  const path = join(root, 'a package')
+  git('remote', 'add', 'origin', 'https://github.com/example/fixture.git')
+  git('config', 'user.name', 'release[bot]')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0-rc.2' }))
+  git('add', '.')
+  git('commit', '-qm', 'fix: prepare next preview')
+  const config = { path, cwd: root, name: 'demo', github: false, release: true }
+  for (const version of ['1.0.0-rc.01', '1.0.0-rc.2', '0.9.0', '1.0.0']) {
+    await expect(processPackage({ ...config, version })).rejects.toThrow(/invalid version|not greater|already exists/i)
+    expect(git('status', '--porcelain')).toBe('')
+  }
+  await processPackage({ ...config, version: '1.0.0-rc.10-hotfix' })
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.0-rc.10-hotfix')
 })

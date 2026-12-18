@@ -55,7 +55,7 @@ const cli = defineCommand({
       cancel: 'reject',
     })
 
-    if (!(selectedPkg in workspaces)) {
+    if (!Object.hasOwn(workspaces, selectedPkg)) {
       throw new Error(`Package ${selectedPkg} not found in workspace`)
     }
 
@@ -70,18 +70,11 @@ const cli = defineCommand({
             cancel: 'reject',
           })
 
-    if (versionType === 'custom') {
-      if (!version) {
-        version = await consola.prompt('Enter version, e.g. 1.0.0', {
-          type: 'text',
-          cancel: 'reject',
-        })
-      }
-
-      if (!version.match(/^\d+\.\d+\.\d+(-[\w.]+)?$/)) {
-        consola.error('Invalid version format, must be in the format of X.Y.Z[-*]')
-        process.exit(1)
-      }
+    if (versionType === 'custom' && !version) {
+      version = await consola.prompt('Enter version, e.g. 1.0.0', {
+        type: 'text',
+        cancel: 'reject',
+      })
     }
 
     await processPackage({

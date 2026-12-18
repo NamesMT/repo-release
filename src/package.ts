@@ -5,7 +5,7 @@ import consola from 'consola'
 import semver from 'semver'
 import { getGitDiff, git } from './git'
 import { githubRelease } from './github'
-import { npmPublish } from './npm'
+import { npmPublish, readPackageJSON } from './npm'
 
 export interface ProcessPackageConfig {
   name: string
@@ -41,6 +41,19 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       tagBody: `${config.name}@{{newVersion}}`,
     },
   })
+
+  const pkg = await readPackageJSON(changelogenConfig)
+  const version = config.version
+  if (version !== undefined) {
+    if (semver.valid(version) !== version)
+      throw new Error(`Invalid version "${version}". Use a version like 1.2.3 or 1.2.3-rc.1`)
+    if (pkg.version && !semver.gt(version, pkg.version))
+      throw new Error(`${version} is not greater than ${pkg.version}`)
+
+    const tag = `${config.name}@${version}`
+    if (config.release && config.tag !== false && git(['tag', '--list', tag], config.cwd).trim())
+      throw new Error(`Tag ${tag} already exists`)
+  }
 
   const rawCommits = getGitDiff(
     latestTag,
@@ -115,7 +128,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     }
 
     if (config.push === true) {
-      git(['push', '--follow-tags'], config.cwd)
+      git(['push', '--atomic', '--follow-tags'], config.cwd)
     }
 
     if (config.github !== false && changelogenConfig.repo?.provider === 'github') {
@@ -125,7 +138,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       })
     }
 
-    if (config.publish) {
+    if (config.publish && !pkg.private) {
       await npmPublish(changelogenConfig)
     }
   }

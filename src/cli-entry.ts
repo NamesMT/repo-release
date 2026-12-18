@@ -15,6 +15,10 @@ const cli = defineCommand({
     version: packageJson.version,
   },
   args: {
+    github: {
+      type: 'boolean',
+      description: 'Sync a GitHub release (defaults to --push, disable with --no-github)',
+    },
     push: {
       type: 'boolean',
     },
@@ -36,6 +40,7 @@ const cli = defineCommand({
   },
   async run({ args }) {
     const {
+      github,
       push,
       release,
       publish,
@@ -81,6 +86,7 @@ const cli = defineCommand({
       name: selectedPkg,
       path: workspaces[selectedPkg],
       cwd,
+      github,
       push,
       release,
       publish,

@@ -4,8 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getGitDiff } from '../src/git'
+import { githubRelease } from '../src/github'
 import { npmPublish } from '../src/npm'
 import { processPackage } from '../src/package'
+
+vi.mock('../src/github', () => ({ githubRelease: vi.fn() }))
 
 vi.mock('../src/npm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/npm')>()
@@ -60,12 +63,13 @@ it('releases only selected files and ignores malformed tags', async () => {
   git('tag', '-a', 'demo@2.0.0', '-m', 'next major', future)
   writeFileSync(join(root, 'other'), 'unrelated staged change')
   git('add', 'other')
-  const config = { path, cwd: root, name: 'demo', github: false, version: '1.0.1' }
+  const config = { path, cwd: root, name: 'demo', version: '1.0.1' }
   await processPackage(config)
   expect(git('status', '--porcelain')).toBe('M  other')
   await processPackage({ ...config, release: true, publish: true })
   expect(git('show', 'HEAD:a package/CHANGELOG.md')).toMatch(/update demo/i)
   expect(npmPublish).not.toHaveBeenCalled()
+  expect(githubRelease).not.toHaveBeenCalled()
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
   expect(git('diff', '--cached', '--name-only')).toBe('other')
   expect(git('show', '--format=', '--name-only')).toBe('a package/CHANGELOG.md\na package/package.json')
@@ -124,4 +128,26 @@ it('does not update the remote branch if the package tag conflicts', async () =>
   expect(git('rev-parse', 'HEAD')).not.toBe(before)
   expect(git('--git-dir', remote, 'rev-parse', branch)).toBe(before)
   expect(git('--git-dir', remote, 'rev-parse', 'demo@1.0.1')).toBe(before)
+})
+
+it.each([
+  [true, undefined, 1],
+  [true, false, 0],
+  [false, true, 1],
+  [false, undefined, 0],
+] as const)('controls GitHub sync for push=%s and github=%s', async (push, github, expected) => {
+  vi.mocked(githubRelease).mockClear()
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  const repository = 'https://github.com/example/fixture.git'
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', repository }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  const remote = join(root, 'release.git')
+  git('init', '--bare', '-q', remote)
+  git('remote', 'add', 'origin', repository)
+  git('remote', 'set-url', '--push', 'origin', remote)
+  git('push', '-qu', 'origin', 'HEAD')
+  await processPackage({ path, cwd: root, name: 'demo', github, push, version: '1.0.1', release: true })
+  expect(githubRelease).toHaveBeenCalledTimes(expected)
 })

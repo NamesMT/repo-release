@@ -143,7 +143,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, `HEAD:${destination.branch}`, ...refs], config.cwd)
     }
 
-    if (config.github !== false && changelogenConfig.repo?.provider === 'github') {
+    if ((config.github ?? config.push) && changelogenConfig.repo?.provider === 'github') {
       await githubRelease(changelogenConfig, {
         version: `${config.name}@${changelogenConfig.newVersion}`,
         prerelease: Boolean(semver.prerelease(changelogenConfig.newVersion!)),

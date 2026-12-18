@@ -6,7 +6,7 @@ import {
   readPackageJSON as _readPackageJSON,
 } from 'pkg-types'
 import { isCI, provider } from 'std-env'
-import { execCommand } from './exec'
+import { x } from 'tinyexec'
 
 export function readPackageJSON(config: ChangelogConfig): Promise<PackageJson> {
   const path = resolve(config.cwd, 'package.json')
@@ -24,7 +24,7 @@ export async function npmPublish(config: ChangelogConfig): Promise<string> {
   }
 
   if (config.publish.tag) {
-    args.push('--tag', `"${config.publish.tag}"`)
+    args.push('--tag', config.publish.tag)
   }
 
   if (
@@ -35,5 +35,10 @@ export async function npmPublish(config: ChangelogConfig): Promise<string> {
     args.push('--provenance')
   }
 
-  return execCommand(`npm publish ${args.join(' ')}`, config.cwd)
+  const result = await x('npm', ['publish', ...args], {
+    nodePath: false,
+    nodeOptions: { cwd: config.cwd },
+    throwOnError: true,
+  })
+  return result.stdout.trim()
 }

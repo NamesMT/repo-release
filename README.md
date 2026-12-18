@@ -42,6 +42,7 @@ npx repo-release --pkg my-package -r 1.2.3
 - `--bump` selects the automatic version strategy. Use `-r <version>` for an explicit version greater than the current package version. The CLI checks the version and local tag before writing release files.
 - `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.
 - `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
+  Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.
 

@@ -35,6 +35,9 @@ importers:
       std-env:
         specifier: ^3.10.0
         version: 3.10.0
+      tinyexec:
+        specifier: ^1.5.1
+        version: 1.5.1
       workspace-resolver:
         specifier: ^0.0.4
         version: 0.0.4

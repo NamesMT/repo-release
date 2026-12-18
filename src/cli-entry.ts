@@ -84,7 +84,7 @@ const cli = defineCommand({
       }
     }
 
-    processPackage({
+    await processPackage({
       name: selectedPkg,
       path: workspaces[selectedPkg],
       cwd,

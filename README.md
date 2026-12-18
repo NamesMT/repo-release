@@ -31,16 +31,17 @@
 npx repo-release [...args]
 ```
 
-**Arguments**
+Preview a package changelog without changing files, committing, or tagging. The version is used for the preview only.
 
-- `--push`: Automatic push of the new tag and release commit to your git repository
-- `--release`: Bumps version in `package.json` and creates commit and git tags using local `git`.
-- `--publish`: Publishes package as a new version on `npm`. You will need to set authorisation tokens separately via .npmrc or environment variables.
-- `--pkg <package>`: Select the target package in the monorepo, if not specified, the CLI will prompt you to select the package.
-- `-r <version>` | `--bump`:
-  - If `--bump` is present, the version will be bumped automatically.
-  - If `-r` is supplied, the version will be set to the specified version.
-  - By default, the CLI will prompt you to select the version bump type.
+```bash
+npx repo-release --pkg my-package -r 1.2.3
+```
+
+- `--pkg <package>` selects a workspace package. Omit it to choose interactively.
+- `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. A GitHub remote can also trigger a GitHub release.
+- `--bump` selects the automatic version strategy. Use `-r <version>` for an explicit version.
+- `--push` pushes the release commit and tags when used with `--release`.
+- `--publish` publishes to npm when used with `--release`. Configure npm authentication separately.
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.
 

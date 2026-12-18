@@ -43,7 +43,8 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm i
+        run: pnpm install --frozen-lockfile
 
       - name: Run quickcheck
         run: pnpm run quickcheck
+      - run: pnpm exec vitest run

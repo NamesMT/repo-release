@@ -3,8 +3,7 @@ import process from 'node:process'
 import { bumpVersion, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
 import consola from 'consola'
 import semver from 'semver'
-import { execCommand } from './exec'
-import { getGitDiff } from './git'
+import { getGitDiff, git } from './git'
 import { githubRelease } from './github'
 import { npmPublish } from './npm'
 
@@ -23,20 +22,18 @@ export interface ProcessPackageConfig {
   version?: string
 }
 
-function packageLatestVersion(name: string): string {
-  const tag = execCommand(`git tag -l '${name}@*'`)
+function packageLatestVersion(name: string, cwd: string): string | undefined {
+  const prefix = `${name}@`
+  return git(['tag', '--list', `${prefix}*`], cwd)
     .split('\n')
-    .filter(tag => tag)
-    .sort((a, b) => semver.gt(a.replace(`${name}@`, ''), b.replace(`${name}@`, '')) ? 1 : -1)
-    .pop()
-
-  return tag ? tag.replace(`${name}@`, '') : '0.0.0'
+    .filter(tag => tag.startsWith(prefix) && semver.valid(tag.slice(prefix.length)))
+    .sort((a, b) => semver.rcompare(a.slice(prefix.length), b.slice(prefix.length)))[0]
 }
 
 export async function processPackage(config: ProcessPackageConfig): Promise<void> {
-  const latestVersion = packageLatestVersion(config.name)
+  const latestTag = packageLatestVersion(config.name, config.cwd)
   const changelogenConfig = await loadChangelogConfig(config.path, {
-    from: `${config.name}@${latestVersion}`,
+    from: latestTag ?? `${config.name}@0.0.0`,
     newVersion: config.version,
     templates: {
       commitMessage: `chore(release): ${config.name}@{{newVersion}}`,
@@ -46,9 +43,10 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   })
 
   const rawCommits = getGitDiff(
-    latestVersion === '0.0.0' ? undefined : changelogenConfig.from,
+    latestTag,
     'HEAD',
     [config.path],
+    config.cwd,
   )
   const commits = parseCommits(rawCommits, changelogenConfig)
 
@@ -65,7 +63,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
 
   const markdown = await generateMarkDown(commits, {
     ...changelogenConfig,
-    from: latestVersion === '0.0.0' ? 'main' : changelogenConfig.from,
+    from: latestTag ?? 'main',
   })
 
   const displayOnly = !config.bump && !config.release
@@ -103,21 +101,21 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   if (config.release) {
     if (config.commit !== false) {
       const filesToAdd = [changelogenConfig.output, `${config.path}/package.json`].filter(f => f && typeof f === 'string') as string[]
-      execCommand(`git add ${filesToAdd.map(f => `"${f}"`).join(' ')}`, config.cwd)
+      git(['--literal-pathspecs', 'add', '--', ...filesToAdd], config.cwd)
 
       const msg = changelogenConfig.templates.commitMessage!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
-      execCommand(`git commit -m "${msg}"`, config.cwd)
+      git(['--literal-pathspecs', 'commit', '--only', '-m', msg, '--', ...filesToAdd], config.cwd)
     }
 
     if (config.tag !== false) {
       const msg = changelogenConfig.templates.tagMessage!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
       const body = changelogenConfig.templates.tagBody!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
 
-      execCommand(`git tag ${changelogenConfig.signTags ? '-s' : ''} -am "${msg}" "${body}"`, config.cwd)
+      git(['tag', changelogenConfig.signTags ? '-s' : '-a', '-m', msg, '--', body], config.cwd)
     }
 
     if (config.push === true) {
-      execCommand('git push --follow-tags', config.cwd)
+      git(['push', '--follow-tags'], config.cwd)
     }
 
     if (config.github !== false && changelogenConfig.repo?.provider === 'github') {

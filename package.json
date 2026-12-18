@@ -9,7 +9,7 @@
   "homepage": "https://github.com/namesmt/repo-release#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/namesmt/repo-release.git"
+    "url": "git+https://github.com/NamesMT/repo-release.git"
   },
   "bugs": "https://github.com/namesmt/repo-release/issues",
   "keywords": [

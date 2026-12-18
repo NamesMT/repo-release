@@ -30,7 +30,16 @@ function packageLatestVersion(name: string, cwd: string): string | undefined {
     .sort((a, b) => semver.rcompare(a.slice(prefix.length), b.slice(prefix.length)))[0]
 }
 
+function releaseDestination(cwd: string): { remote: string, branch: string } {
+  const branch = git(['symbolic-ref', 'HEAD'], cwd).trim()
+  const remote = git(['for-each-ref', '--format=%(push:remotename)', branch], cwd).trim()
+  if (!remote || remote === '.')
+    throw new Error('Configure a push remote for the release branch first')
+  return { remote, branch }
+}
+
 export async function processPackage(config: ProcessPackageConfig): Promise<void> {
+  const destination = config.release && config.push ? releaseDestination(config.cwd) : undefined
   const latestTag = packageLatestVersion(config.name, config.cwd)
   const changelogenConfig = await loadChangelogConfig(config.path, {
     from: latestTag ?? `${config.name}@0.0.0`,
@@ -120,15 +129,18 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       git(['--literal-pathspecs', 'commit', '--only', '-m', msg, '--', ...filesToAdd], config.cwd)
     }
 
+    const refs = []
     if (config.tag !== false) {
       const msg = changelogenConfig.templates.tagMessage!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
       const body = changelogenConfig.templates.tagBody!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
 
+      refs.push(`refs/tags/${body}`)
       git(['tag', changelogenConfig.signTags ? '-s' : '-a', '-m', msg, '--', body], config.cwd)
     }
 
-    if (config.push === true) {
-      git(['push', '--atomic', '--follow-tags'], config.cwd)
+    if (destination) {
+      // Disable push.followTags even when enabled in the user's Git config.
+      git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, `HEAD:${destination.branch}`, ...refs], config.cwd)
     }
 
     if (config.github !== false && changelogenConfig.repo?.provider === 'github') {

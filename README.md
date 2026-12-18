@@ -40,7 +40,7 @@ npx repo-release --pkg my-package -r 1.2.3
 - `--pkg <package>` selects a workspace package. Omit it to choose interactively.
 - `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. A GitHub remote can also trigger a GitHub release.
 - `--bump` selects the automatic version strategy. Use `-r <version>` for an explicit version greater than the current package version. The CLI checks the version and local tag before writing release files.
-- `--push` pushes the release commit and tags when used with `--release`.
+- `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.
 - `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.

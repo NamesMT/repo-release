@@ -82,3 +82,42 @@ it('checks versions and existing tags before changing any files', async () => {
   await processPackage({ ...config, version: '1.0.0-rc.10-hotfix' })
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.0-rc.10-hotfix')
 })
+
+it('pushes only the release branch and its package tag to the configured remote', async () => {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+
+  const remote = join(root, 'release.git')
+  git('init', '--bare', '-q', remote)
+  git('remote', 'add', 'shipping', remote)
+  git('push', '-qu', 'shipping', 'HEAD')
+  git('tag', '-a', 'unrelated@2.0.0', '-m', 'unrelated')
+  git('config', 'push.followTags', 'true')
+
+  await processPackage({ path, cwd: root, name: 'demo', github: false, version: '1.0.1', release: true, push: true })
+  expect(git('--git-dir', remote, 'tag')).toBe('demo@1.0.1')
+  expect(git('--git-dir', remote, 'rev-parse', git('symbolic-ref', 'HEAD'))).toBe(git('rev-parse', 'HEAD'))
+})
+
+it('does not update the remote branch if the package tag conflicts', async () => {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  const before = git('rev-parse', 'HEAD')
+  const branch = git('symbolic-ref', 'HEAD')
+  const remote = join(root, 'release.git')
+  git('init', '--bare', '-q', remote)
+  git('remote', 'add', 'origin', remote)
+  git('push', '-qu', 'origin', 'HEAD')
+  git('--git-dir', remote, 'tag', 'demo@1.0.1', before)
+
+  await expect(processPackage({ path, cwd: root, name: 'demo', github: false, version: '1.0.1', release: true, push: true })).rejects.toThrow()
+  expect(git('rev-parse', 'HEAD')).not.toBe(before)
+  expect(git('--git-dir', remote, 'rev-parse', branch)).toBe(before)
+  expect(git('--git-dir', remote, 'rev-parse', 'demo@1.0.1')).toBe(before)
+})

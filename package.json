@@ -46,8 +46,8 @@
     "build": "obuild",
     "prerelease": "pnpm run quickcheck",
     "release": "pnpm dlx changelogen@latest --release --push --publish",
-    "prepare": "simple-git-hooks",
-    "prepublishOnly": "pnpm run build"
+    "prepare": "simple-git-hooks 1>&2",
+    "prepack": "pnpm run build 1>&2"
   },
   "dependencies": {
     "changelogen": "^0.6.2",

@@ -30,3 +30,13 @@ it.skipIf(process.platform === 'win32')('rejects failed npm invocations', async 
   writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nexit 7\n', { mode: 0o755 })
   await expect(npmPublish({ cwd, publish: { args: ['--dry-run'] } } as ChangelogConfig)).rejects.toMatchObject({ exitCode: 7 })
 })
+
+it.skipIf(process.platform === 'win32').each([
+  ['2.0.0', 'latest', 'latest'],
+  ['2.0.0-rc.1', 'latest', 'next'],
+  ['2.0.0-alpha.1', 'canary', 'canary'],
+])('publishes %s with configured tag %s under %s', async (newVersion, tag, expected) => {
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+  const config = { cwd, newVersion, publish: { tag } } as ChangelogConfig
+  expect(await npmPublish(config)).toBe(`publish\n--tag\n${expected}`)
+})

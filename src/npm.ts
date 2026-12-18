@@ -5,6 +5,7 @@ import { resolve } from 'pathe'
 import {
   readPackageJSON as _readPackageJSON,
 } from 'pkg-types'
+import semver from 'semver'
 import { isCI, provider } from 'std-env'
 import { x } from 'tinyexec'
 
@@ -23,9 +24,13 @@ export async function npmPublish(config: ChangelogConfig): Promise<string> {
     args.push('--access', 'public')
   }
 
-  if (config.publish.tag) {
-    args.push('--tag', config.publish.tag)
-  }
+  // Changelogen defaults to latest, including for release candidates.
+  const version = config.newVersion ?? pkg.version
+  let tag = config.publish.tag
+  if (version && semver.prerelease(version) && (!tag || tag === 'latest'))
+    tag = 'next'
+  if (tag)
+    args.push('--tag', tag)
 
   if (
     isCI

@@ -146,6 +146,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     if (config.github !== false && changelogenConfig.repo?.provider === 'github') {
       await githubRelease(changelogenConfig, {
         version: `${config.name}@${changelogenConfig.newVersion}`,
+        prerelease: Boolean(semver.prerelease(changelogenConfig.newVersion!)),
         body: markdown.split('\n').slice(2).join('\n'),
       })
     }

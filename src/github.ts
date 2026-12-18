@@ -4,9 +4,15 @@ import { createGithubRelease, getGithubReleaseByTag, resolveGithubToken, updateG
 import consola from 'consola'
 import { colors } from 'consola/utils'
 
+interface Release {
+  version: string
+  body: string
+  prerelease: boolean
+}
+
 export async function syncGithubRelease(
   config: ResolvedChangelogConfig,
-  release: { version: string, body: string },
+  release: Release,
 ): Promise<{
   status: string
   url: string
@@ -23,12 +29,11 @@ export async function syncGithubRelease(
   url: string
   id?: undefined
 }> {
-  const currentGhRelease = await getGithubReleaseByTag(config, release.version).catch(() => {})
-
   const ghRelease: GithubRelease = {
     tag_name: release.version,
     name: release.version,
     body: release.body,
+    prerelease: release.prerelease,
   }
 
   if (!config.tokens.github) {
@@ -39,6 +44,7 @@ export async function syncGithubRelease(
   }
 
   try {
+    const currentGhRelease = await getGithubReleaseByTag(config, release.version).catch(() => {})
     const newGhRelease = await (currentGhRelease
       ? updateGithubRelease(config, currentGhRelease.id!, ghRelease)
       : createGithubRelease(config, ghRelease))
@@ -58,14 +64,17 @@ export async function syncGithubRelease(
 
 export function githubNewReleaseURL(
   config: ResolvedChangelogConfig,
-  release: { version: string, body: string },
+  release: Release,
 ): string {
-  return `https://${config.repo.domain}/${config.repo.repo}/releases/new?tag=${release.version}&title=${release.version}&body=${encodeURIComponent(release.body)}`
+  const query = new URLSearchParams({ tag: release.version, title: release.version, body: release.body })
+  if (release.prerelease)
+    query.set('prerelease', '1')
+  return `https://${config.repo.domain}/${config.repo.repo}/releases/new?${query}`
 }
 
 export async function githubRelease(
   config: ResolvedChangelogConfig,
-  release: { version: string, body: string },
+  release: Release,
 ): Promise<void> {
   if (!config.tokens.github) {
     config.tokens.github = await resolveGithubToken(config).catch(

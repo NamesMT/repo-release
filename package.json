@@ -1,7 +1,7 @@
 {
   "name": "repo-release",
   "type": "module",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "packageManager": "pnpm@10.13.1",
   "description": "Release monorepo (sub)projects with ease",
   "author": "NamesMT <dangquoctrung123@gmail.com>",

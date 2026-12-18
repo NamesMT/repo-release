@@ -1,6 +1,34 @@
 # Changelog
 
 
+## v0.7.0
+
+[compare changes](https://github.com/namesmt/repo-release/compare/v0.6.0...v0.7.0)
+
+### 🩹 Fixes
+
+- Preserve Git metadata and isolate monorepo release commits ([71d6bf1](https://github.com/namesmt/repo-release/commit/71d6bf1))
+- Validate requested releases before writes and skip private npm packages ([fa9d9ea](https://github.com/namesmt/repo-release/commit/fa9d9ea))
+- Atomically push only the selected release branch and package tag ([0edcf9a](https://github.com/namesmt/repo-release/commit/0edcf9a))
+- Pass npm publish arguments literally and respect the caller’s PATH ([d7427cf](https://github.com/namesmt/repo-release/commit/d7427cf))
+- Build distribution files for clean npm and pnpm packs ([8043ec3](https://github.com/namesmt/repo-release/commit/8043ec3))
+- Limit changelog baselines to reachable package tags ([dafff79](https://github.com/namesmt/repo-release/commit/dafff79))
+- Keep release candidates off npm latest and mark GitHub prereleases ([379609f](https://github.com/namesmt/repo-release/commit/379609f))
+- ⚠️  Keep GitHub releases local unless pushing or explicitly requested ([01fdc71](https://github.com/namesmt/repo-release/commit/01fdc71))
+- Validate packed entry points across npm 11 and 12 ([0b4c178](https://github.com/namesmt/repo-release/commit/0b4c178))
+
+### 🤖 CI
+
+- Validate release contents and publish from a manual workflow ([134e607](https://github.com/namesmt/repo-release/commit/134e607))
+
+#### ⚠️ Breaking Changes
+
+- ⚠️  Keep GitHub releases local unless pushing or explicitly requested ([01fdc71](https://github.com/namesmt/repo-release/commit/01fdc71))
+
+### ❤️ Contributors
+
+- Trung Dang ([@NamesMT](https://github.com/NamesMT))
+
 ## v0.6.0
 
 [compare changes](https://github.com/namesmt/repo-release/compare/v0.6.0-20250728-070500-26468da...v0.6.0)

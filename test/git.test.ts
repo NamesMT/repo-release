@@ -151,3 +151,21 @@ it.each([
   await processPackage({ path, cwd: root, name: 'demo', github, push, version: '1.0.1', release: true })
   expect(githubRelease).toHaveBeenCalledTimes(expected)
 })
+
+it.each(['github', 'npm'])('stops at a failed %s step without replaying the release', async (step) => {
+  vi.clearAllMocks()
+  git('config', 'user.name', 'release[bot]')
+  git('remote', 'add', 'origin', 'https://github.com/example/fixture.git')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  if (step === 'github')
+    vi.mocked(githubRelease).mockRejectedValueOnce(new Error('GitHub unavailable'))
+  else
+    vi.mocked(npmPublish).mockRejectedValueOnce(new Error('timeout'))
+  const result = processPackage({ path, cwd: root, name: 'demo', version: '1.0.1', release: true, github: true, publish: true })
+  await expect(result).rejects.toThrow(step === 'github' ? 'GitHub unavailable' : 'npm view demo@1.0.1 version')
+  expect(npmPublish).toHaveBeenCalledTimes(step === 'github' ? 0 : 1)
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
+})

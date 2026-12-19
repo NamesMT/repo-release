@@ -1,8 +1,8 @@
 import type { GithubRelease, ResolvedChangelogConfig } from 'changelogen'
-import process from 'node:process'
 import { createGithubRelease, getGithubReleaseByTag, resolveGithubToken, updateGithubRelease } from 'changelogen'
 import consola from 'consola'
 import { colors } from 'consola/utils'
+import { isCI } from 'std-env'
 
 interface Release {
   version: string
@@ -13,22 +13,7 @@ interface Release {
 export async function syncGithubRelease(
   config: ResolvedChangelogConfig,
   release: Release,
-): Promise<{
-  status: string
-  url: string
-  id?: undefined
-  error?: undefined
-} | {
-  status: string
-  id: any
-  url?: undefined
-  error?: undefined
-} | {
-  status: string
-  error: unknown
-  url: string
-  id?: undefined
-}> {
+): Promise<{ status: 'manual', url: string } | { status: 'created' | 'updated', id: string }> {
   const ghRelease: GithubRelease = {
     tag_name: release.version,
     name: release.version,
@@ -43,23 +28,15 @@ export async function syncGithubRelease(
     }
   }
 
-  try {
-    const currentGhRelease = await getGithubReleaseByTag(config, release.version).catch(() => {})
-    const newGhRelease = await (currentGhRelease
-      ? updateGithubRelease(config, currentGhRelease.id!, ghRelease)
-      : createGithubRelease(config, ghRelease))
-    return {
-      status: currentGhRelease ? 'updated' : 'created',
-      id: newGhRelease.id,
-    }
-  }
-  catch (error) {
-    return {
-      status: 'manual',
-      error,
-      url: githubNewReleaseURL(config, release),
-    }
-  }
+  const current = await getGithubReleaseByTag(config, release.version).catch((error) => {
+    // Authentication and transport failures tell us nothing about whether a release exists.
+    if (error?.statusCode !== 404 && error?.status !== 404)
+      throw error
+  })
+  const saved = current
+    ? await updateGithubRelease(config, current.id!, ghRelease)
+    : await createGithubRelease(config, ghRelease)
+  return { status: current ? 'updated' : 'created', id: saved.id }
 }
 
 export function githubNewReleaseURL(
@@ -89,15 +66,9 @@ export async function githubRelease(
 
   const result = await syncGithubRelease(config, release)
   if (result.status === 'manual') {
-    if (result.error) {
-      consola.error(result.error)
-      process.exitCode = 1
-    }
+    if (isCI)
+      throw new Error(`Missing GitHub credentials for ${release.version}. Set GITHUB_TOKEN or use --no-github.`)
     const open = await import('open').then(r => r.default)
-
-    if (!result.url) {
-      return
-    }
 
     await open(result.url)
       .then(() => {

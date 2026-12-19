@@ -49,6 +49,12 @@ npx repo-release --pkg my-package -r 1.2.3
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.
 
+## If a release stops
+
+Check the remote tag, GitHub release and `npm view <package>@<version> version` before taking action. A registry timeout can happen after npm accepted an upload. Allow time for indexing and check staged approvals.
+
+A GitHub API failure stops the command before npm publication. If the tag already exists, finish any missing GitHub release from that tag and retry only the missing publication from the tagged source. Keep the original version. The CLI never retries a write automatically.
+
 ## Releasing
 
 Maintainers can run [Release](https://github.com/NamesMT/repo-release/actions/workflows/release.yml) on `main` with a higher version such as `1.2.3` or `1.2.3-rc.1`. Select **dry-run** to test the build, version bump and release notes without pushing or publishing.

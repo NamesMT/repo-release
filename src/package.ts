@@ -152,7 +152,13 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     }
 
     if (config.publish && !pkg.private) {
-      await npmPublish(changelogenConfig)
+      try {
+        await npmPublish(changelogenConfig)
+      }
+      catch (cause) {
+        const spec = `${config.name}@${changelogenConfig.newVersion}`
+        throw new Error(`npm publish failed for ${spec}. Check npm view ${spec} version and pending approvals before retrying publication. The version bump has already run.`, { cause })
+      }
     }
   }
 }

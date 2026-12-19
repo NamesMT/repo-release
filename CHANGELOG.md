@@ -1,6 +1,23 @@
 # Changelog
 
 
+## v0.7.1
+
+[compare changes](https://github.com/NamesMT/repo-release/compare/v0.7.0...v0.7.1)
+
+### 🩹 Fixes
+
+- Match npm provenance casing and allow verified publish-only retries ([ad849a4](https://github.com/NamesMT/repo-release/commit/ad849a4))
+- Stop on GitHub API failures and explain failed npm publishes ([c37ad36](https://github.com/NamesMT/repo-release/commit/c37ad36))
+
+### 🤖 CI
+
+- Allow time for npm indexing and document manual retries ([ceafa66](https://github.com/NamesMT/repo-release/commit/ceafa66))
+
+### ❤️ Contributors
+
+- Trung Dang ([@NamesMT](https://github.com/NamesMT))
+
 ## v0.7.0
 
 [compare changes](https://github.com/namesmt/repo-release/compare/v0.6.0...v0.7.0)

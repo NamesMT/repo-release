@@ -1,6 +1,6 @@
+import type { ChangelogConfig, GitCommit } from 'changelogen'
 import { existsSync, promises as fsp } from 'node:fs'
-import process from 'node:process'
-import { bumpVersion, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
+import { bumpVersion, determineSemverChange, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
 import consola from 'consola'
 import semver from 'semver'
 import { getGitDiff, git } from './git'
@@ -38,6 +38,54 @@ function releaseDestination(cwd: string): { remote: string, branch: string } {
   return { remote, branch }
 }
 
+/** The version changelogen's bumpVersion would pick, without writing it to package.json. */
+function nextVersion(commits: GitCommit[], config: ChangelogConfig, current = '0.0.0'): string {
+  let type = determineSemverChange(commits, config) ?? 'patch'
+  if (current.startsWith('0.'))
+    type = type === 'major' ? 'minor' : 'patch'
+  const version = semver.inc(current, type)
+  if (!version)
+    throw new Error(`Unable to bump version "${current}"`)
+  return version
+}
+
+/** Remembers the release files and HEAD. The returned function puts them back. */
+async function snapshot(files: string[], cwd: string): Promise<() => Promise<void>> {
+  const head = git(['rev-parse', 'HEAD'], cwd).trim()
+  const contents = await Promise.all(files.map(file => existsSync(file) ? fsp.readFile(file) : undefined))
+  return async () => {
+    // Only ever undo the release commit itself.
+    if (git(['rev-parse', 'HEAD'], cwd).trim() !== head && git(['rev-parse', 'HEAD~1'], cwd).trim() === head)
+      git(['reset', '-q', '--soft', head], cwd)
+    git(['--literal-pathspecs', 'reset', '-q', '--', ...files], cwd)
+    await Promise.all(files.map((file, i) => contents[i] ? fsp.writeFile(file, contents[i]) : fsp.rm(file, { force: true })))
+  }
+}
+
+async function writeChangelog(file: string, markdown: string): Promise<void> {
+  let changelogMD = existsSync(file) ? await fsp.readFile(file, 'utf8') : '# Changelog\n\n'
+
+  const lastEntry = changelogMD.match(/^###?\s+(?:\S.*)?$/m)
+  if (lastEntry)
+    changelogMD = `${changelogMD.slice(0, lastEntry.index)}${markdown}\n\n${changelogMD.slice(lastEntry.index)}`
+  else
+    changelogMD += `\n${markdown}\n\n`
+
+  await fsp.writeFile(file, changelogMD)
+}
+
+function commitAndTag(config: ProcessPackageConfig, changelogenConfig: ChangelogConfig, tag: string, files: string[]): void {
+  const fill = (template: string): string => template.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
+
+  if (config.commit !== false) {
+    git(['--literal-pathspecs', 'add', '--', ...files], config.cwd)
+    git(['--literal-pathspecs', 'commit', '--only', '-m', fill(changelogenConfig.templates.commitMessage!), '--', ...files], config.cwd)
+  }
+
+  if (config.tag !== false)
+    git(['tag', changelogenConfig.signTags ? '-s' : '-a', '-m', fill(changelogenConfig.templates.tagMessage!), '--', tag], config.cwd)
+}
+
 export async function processPackage(config: ProcessPackageConfig): Promise<void> {
   const destination = config.release && config.push ? releaseDestination(config.cwd) : undefined
   const latestTag = packageLatestVersion(config.name, config.cwd)
@@ -58,10 +106,6 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       throw new Error(`Invalid version "${version}". Use a version like 1.2.3 or 1.2.3-rc.1`)
     if (pkg.version && !semver.gt(version, pkg.version))
       throw new Error(`${version} is not greater than ${pkg.version}`)
-
-    const tag = `${config.name}@${version}`
-    if (config.release && config.tag !== false && git(['tag', '--list', tag], config.cwd).trim())
-      throw new Error(`Tag ${tag} already exists`)
   }
 
   const rawCommits = getGitDiff(
@@ -73,15 +117,16 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   const commits = parseCommits(rawCommits, changelogenConfig)
 
   if (config.bump || config.release) {
-    const newVersion = await bumpVersion(commits, changelogenConfig)
+    // Without this, repeating a command whose publish step failed would ship an empty patch version.
+    if (version === undefined && rawCommits.length === 0)
+      throw new Error(`No commits for ${config.name} since ${latestTag ?? 'the start of the history'}. Use -r <version> to release anyway`)
 
-    if (!newVersion) {
-      consola.error('Unable to bump version based on changes.')
-      process.exit(1)
-    }
-
-    changelogenConfig.newVersion = newVersion
+    changelogenConfig.newVersion = version ?? nextVersion(commits, changelogenConfig, pkg.version)
   }
+
+  const tag = `${config.name}@${changelogenConfig.newVersion}`
+  if (config.release && config.tag !== false && git(['tag', '--list', tag], config.cwd).trim())
+    throw new Error(`Tag ${tag} already exists`)
 
   const markdown = await generateMarkDown(commits, {
     ...changelogenConfig,
@@ -93,54 +138,38 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     consola.log(`\n\n${markdown}\n\n`)
   }
 
-  // Update changelog file (only when bumping or releasing or when --output is specified as a file)
-  if (typeof changelogenConfig.output === 'string' && (config.output || !displayOnly)) {
-    let changelogMD: string
-    if (existsSync(changelogenConfig.output)) {
-      changelogMD = await fsp.readFile(changelogenConfig.output, 'utf8')
-    }
-    else {
-      changelogMD = '# Changelog\n\n'
-    }
+  if (!displayOnly) {
+    const files = [changelogenConfig.output, `${config.path}/package.json`].filter(f => typeof f === 'string')
+    const restore = await snapshot(files, config.cwd)
+    try {
+      await bumpVersion(commits, changelogenConfig)
+      if (typeof changelogenConfig.output === 'string')
+        await writeChangelog(changelogenConfig.output, markdown)
 
-    const lastEntry = changelogMD.match(/^###?\s+(?:\S.*)?$/m)
-
-    if (lastEntry) {
-      changelogMD
-        = `${changelogMD.slice(0, lastEntry.index)
-        + markdown
-        }\n\n${
-          changelogMD.slice(lastEntry.index)}`
+      if (config.release)
+        commitAndTag(config, changelogenConfig, tag, files)
     }
-    else {
-      changelogMD += `\n${markdown}\n\n`
+    catch (cause) {
+      await restore()
+      throw new Error(`Could not create ${tag}. The release files were restored and nothing was released.`, { cause })
     }
-
-    await fsp.writeFile(changelogenConfig.output, changelogMD)
+  }
+  else if (config.output && typeof changelogenConfig.output === 'string') {
+    await writeChangelog(changelogenConfig.output, markdown)
   }
 
-  // Commit and tag changes for release mode
   if (config.release) {
-    if (config.commit !== false) {
-      const filesToAdd = [changelogenConfig.output, `${config.path}/package.json`].filter(f => f && typeof f === 'string') as string[]
-      git(['--literal-pathspecs', 'add', '--', ...filesToAdd], config.cwd)
-
-      const msg = changelogenConfig.templates.commitMessage!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
-      git(['--literal-pathspecs', 'commit', '--only', '-m', msg, '--', ...filesToAdd], config.cwd)
-    }
-
-    const refs = []
-    if (config.tag !== false) {
-      const msg = changelogenConfig.templates.tagMessage!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
-      const body = changelogenConfig.templates.tagBody!.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
-
-      refs.push(`refs/tags/${body}`)
-      git(['tag', changelogenConfig.signTags ? '-s' : '-a', '-m', msg, '--', body], config.cwd)
-    }
-
     if (destination) {
-      // Disable push.followTags even when enabled in the user's Git config.
-      git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, `HEAD:${destination.branch}`, ...refs], config.cwd)
+      const refs = [`HEAD:${destination.branch}`]
+      if (config.tag !== false)
+        refs.push(`refs/tags/${tag}`)
+      try {
+        // Disable push.followTags even when enabled in the user's Git config.
+        git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, ...refs], config.cwd)
+      }
+      catch (cause) {
+        throw new Error(`Push failed. ${tag} is committed and tagged locally. Do not release again: fix the cause, then run git push --atomic ${destination.remote} ${refs.join(' ')}`, { cause })
+      }
     }
 
     if ((config.github ?? config.push) && changelogenConfig.repo?.provider === 'github') {

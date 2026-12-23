@@ -17,6 +17,13 @@ export function readPackageJSON(config: ChangelogConfig): Promise<PackageJson> {
   return _readPackageJSON(path)
 }
 
+async function run(command: string, args: string[], cwd: string): Promise<string> {
+  const result = await x(command, args, { nodePath: false, nodeOptions: { cwd } })
+  if (result.exitCode !== 0)
+    throw Object.assign(new Error(`${command} ${args[0]} failed:\n${result.stderr.trim() || result.stdout.trim()}`), { exitCode: result.exitCode })
+  return result.stdout.trim()
+}
+
 /** Dependencies whose ranges only the workspace's package manager can resolve. npm would publish them as they are. */
 export function workspaceRanges(pkg: PackageJson): string[] {
   return [pkg.dependencies, pkg.peerDependencies, pkg.optionalDependencies]
@@ -31,10 +38,9 @@ export async function isPnpmWorkspace(path: string): Promise<boolean> {
 
 /** Packs into the given empty directory. Unlike npm, pnpm replaces workspace: and catalog: ranges. */
 export async function pnpmPack(cwd: string, directory: string): Promise<string> {
-  const options = { nodePath: false, nodeOptions: { cwd }, throwOnError: true }
   // Neither pnpm pack nor npm publish runs this script when a tarball is published.
-  await x('pnpm', ['run', '--if-present', 'prepublishOnly'], options)
-  await x('pnpm', ['pack', '--pack-destination', directory], options)
+  await run('pnpm', ['run', '--if-present', 'prepublishOnly'], cwd)
+  await run('pnpm', ['pack', '--pack-destination', directory], cwd)
   const [tarball] = await fsp.readdir(directory)
   return join(directory, tarball)
 }
@@ -73,10 +79,5 @@ export function npmPublishFlags(config: ChangelogConfig, pkg: PackageJson): stri
 
 export async function npmPublish(config: ChangelogConfig, tarball?: string): Promise<string> {
   const args = [...config.publish.args || [], ...npmPublishFlags(config, await readPackageJSON(config))]
-  const result = await x('npm', ['publish', ...(tarball ? [tarball] : []), ...args], {
-    nodePath: false,
-    nodeOptions: { cwd: config.cwd },
-    throwOnError: true,
-  })
-  return result.stdout.trim()
+  return run('npm', ['publish', ...(tarball ? [tarball] : []), ...args], config.cwd)
 }

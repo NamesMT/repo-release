@@ -39,6 +39,7 @@ npx repo-release --pkg my-package -r 1.2.3
 
 - `--pkg <package>` selects a workspace package. Omit it to choose interactively.
 - Changelogs start at the highest valid package version tag reachable from the current commit. Fetch the release history and tags in CI before running `repo-release`.
+- Contributors without a matching GitHub account are listed by name only. Set `hideAuthorEmail: false` in the package's changelog config to print their commit email.
 - `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. Without `--push` or `--publish`, the release stays local.
 - `--bump` selects the automatic version strategy. It stops when the package has no commits since its last tag, so repeating a command cannot ship an empty version. Use `-r <version>` for an explicit version greater than the current package version; the first release may use the current version. The CLI checks the version and local tag before writing release files.
 - `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.

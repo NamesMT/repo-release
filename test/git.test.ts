@@ -236,3 +236,16 @@ it.each([
   await processPackage(config)
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
 })
+
+it('releases the current version of a package that has no release yet', async () => {
+  git('config', 'user.name', 'release[bot]')
+  git('tag', '-d', 'demo@1.0.0')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '0.1.0', private: true, repository: 'example/fixture' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'feat: add demo')
+  const config = { path, cwd: root, name: 'demo', version: '0.1.0', release: true }
+  await processPackage(config)
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@0.1.0')
+  await expect(processPackage(config)).rejects.toThrow('not greater')
+})

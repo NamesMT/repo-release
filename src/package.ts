@@ -1,11 +1,13 @@
 import type { ChangelogConfig, GitCommit, ResolvedChangelogConfig } from 'changelogen'
 import { existsSync, promises as fsp } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { bumpVersion, determineSemverChange, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
 import consola from 'consola'
+import { join } from 'pathe'
 import semver from 'semver'
 import { getGitDiff, git } from './git'
 import { githubRelease } from './github'
-import { npmPublish, readPackageJSON } from './npm'
+import { isPnpmWorkspace, npmPublish, pnpmPack, readPackageJSON, workspaceRanges } from './npm'
 
 export interface ProcessPackageConfig {
   name: string
@@ -28,6 +30,8 @@ interface ReleasePlan {
   destination?: { remote: string, branch: string }
   syncGithub: boolean
   publish: boolean
+  /** npm cannot publish this package from its directory, only from a pnpm tarball. */
+  pack: boolean
 }
 
 function packageLatestVersion(name: string, cwd: string): string | undefined {
@@ -138,11 +142,19 @@ async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
     from: latestTag ?? '',
   })
 
-  return { config, changelogenConfig, commits, tag, markdown, destination, syncGithub, publish: Boolean(config.publish && !pkg.private) }
+  const publish = Boolean(config.release && config.publish && !pkg.private)
+  const ranges = publish ? workspaceRanges(pkg) : []
+  if (ranges.length > 0 && !await isPnpmWorkspace(config.path))
+    throw new Error(`npm cannot publish ${ranges.join(', ')}. Outside a pnpm workspace, use plain version ranges`)
+
+  return { config, changelogenConfig, commits, tag, markdown, destination, syncGithub, publish, pack: ranges.length > 0 }
 }
 
-/** Writes, commits and tags the release locally, or leaves the repository as it was. */
-async function prepareRelease({ config, changelogenConfig, commits, tag, markdown }: ReleasePlan): Promise<void> {
+/**
+ * Writes, packs, commits and tags the release locally, or leaves the repository as it was.
+ * Returns the tarball when a pack directory is given.
+ */
+async function prepareRelease({ config, changelogenConfig, commits, tag, markdown }: ReleasePlan, packDirectory?: string): Promise<string | undefined> {
   const { output, templates, newVersion, signTags } = changelogenConfig
   const fill = (template: string): string => template.replaceAll('{{newVersion}}', newVersion!)
   const files = [output, `${config.path}/package.json`].filter(file => typeof file === 'string')
@@ -152,9 +164,12 @@ async function prepareRelease({ config, changelogenConfig, commits, tag, markdow
     if (typeof output === 'string')
       await writeChangelog(output, markdown)
 
+    const tarball = packDirectory && await pnpmPack(config.path, packDirectory)
+
     git(['--literal-pathspecs', 'add', '--', ...files], config.cwd)
     git(['--literal-pathspecs', 'commit', '--only', '-m', fill(templates.commitMessage!), '--', ...files], config.cwd)
     git(['tag', signTags ? '-s' : '-a', '-m', fill(templates.tagMessage!), '--', tag], config.cwd)
+    return tarball
   }
   catch (cause) {
     await restore()
@@ -162,7 +177,7 @@ async function prepareRelease({ config, changelogenConfig, commits, tag, markdow
   }
 }
 
-async function publishRelease({ config, changelogenConfig, tag, markdown, destination, syncGithub, publish }: ReleasePlan): Promise<void> {
+async function publishRelease({ config, changelogenConfig, tag, markdown, destination, syncGithub, publish }: ReleasePlan, tarball?: string): Promise<void> {
   if (destination) {
     const refs = [`HEAD:${destination.branch}`, `refs/tags/${tag}`]
     try {
@@ -184,10 +199,10 @@ async function publishRelease({ config, changelogenConfig, tag, markdown, destin
 
   if (publish) {
     try {
-      await npmPublish(changelogenConfig)
+      await npmPublish(changelogenConfig, tarball)
     }
     catch (cause) {
-      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.`, { cause })
+      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.${tarball ? ' Retry from the tag with pnpm publish, because npm does not resolve workspace: and catalog: ranges.' : ''}`, { cause })
     }
   }
 }
@@ -199,6 +214,13 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     return
   }
 
-  await prepareRelease(plan)
-  await publishRelease(plan)
+  const packDirectory = plan.pack ? await fsp.mkdtemp(join(tmpdir(), 'repo-release-')) : undefined
+  try {
+    const tarball = await prepareRelease(plan, packDirectory)
+    await publishRelease(plan, tarball)
+  }
+  finally {
+    if (packDirectory)
+      await fsp.rm(packDirectory, { recursive: true, force: true })
+  }
 }

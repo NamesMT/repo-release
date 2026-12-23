@@ -47,6 +47,7 @@ npx repo-release --pkg my-package -r 1.2.3
 - Packages are published with public access unless `publishConfig.access` says otherwise. When releasing an older line, set `publish.tag` or `publishConfig.tag` (e.g. `v1-lts`): npm refuses to move `latest` back to a lower version.
 - GitHub release sync defaults to the value of `--push`. Use `--no-github` to push without creating a GitHub release. `--github` without `--push` is refused, because GitHub would create the missing tag on the wrong commit.
 - `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
+  In a pnpm workspace, a package whose dependencies use `workspace:` or `catalog:` ranges is packed with `pnpm pack` before the release commit, and npm publishes that tarball with the real versions. This runs `prepublishOnly`, but not the `publish` and `postpublish` scripts. Other packages are published by npm directly. Elsewhere such ranges stop the release.
   Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.

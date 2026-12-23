@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -285,4 +285,52 @@ it.each([
   await processPackage({ path, cwd: root, name: 'demo', release: true })
   expect(git('show', 'HEAD:a package/CHANGELOG.md')).toContain(expected.trim())
   expect(git('show', 'HEAD:a package/CHANGELOG.md').includes('test@example.com')).toBe(hideAuthorEmail === false)
+})
+
+function pnpmWorkspaceFixture(prepublishOnly = 'echo built > built.txt'): string {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'root', private: true }))
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - a package\n  - dep\ncatalog:\n  semver: ^7.0.0\n')
+  mkdirSync(join(root, 'dep'))
+  writeFileSync(join(root, 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '2.3.4' }))
+  writeFileSync(join(path, 'package.json'), JSON.stringify({
+    name: 'demo',
+    version: '1.0.0',
+    scripts: { prepublishOnly },
+    dependencies: { dep: 'workspace:^', semver: 'catalog:' },
+  }))
+  git('add', '.')
+  git('commit', '-qm', 'fix: update demo')
+  return path
+}
+
+it('publishes a pnpm tarball when npm could not resolve the dependency ranges', { timeout: 60_000 }, async () => {
+  const path = pnpmWorkspaceFixture()
+  mkdirSync(join(path, 'node_modules'))
+  symlinkSync(join(root, 'dep'), join(path, 'node_modules', 'dep'), 'junction')
+  let tarball = ''
+  let manifest: any
+  vi.mocked(npmPublish).mockReset().mockImplementationOnce(async (_config, file) => {
+    tarball = file!
+    manifest = JSON.parse(execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }))
+    expect(execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })).toContain('package/built.txt')
+    return ''
+  })
+  await processPackage({ path, cwd: root, name: 'demo', release: true, publish: true })
+  expect(manifest).toMatchObject({ version: '1.0.1', dependencies: { dep: '^2.3.4', semver: '^7.0.0' } })
+  expect(existsSync(tarball)).toBe(false)
+})
+
+it('does not release a package that cannot be packed', { timeout: 60_000 }, async () => {
+  vi.mocked(npmPublish).mockReset()
+  const path = pnpmWorkspaceFixture('exit 1')
+  const head = git('rev-parse', 'HEAD')
+  const config = { path, cwd: root, name: 'demo', release: true, publish: true }
+  await expect(processPackage(config)).rejects.toThrow('nothing was released')
+  git('rm', '-q', 'pnpm-workspace.yaml')
+  await expect(processPackage(config)).rejects.toThrow('dep@workspace:^')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(git('diff', '--name-only')).toBe('')
+  expect(npmPublish).not.toHaveBeenCalled()
 })

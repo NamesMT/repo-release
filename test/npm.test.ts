@@ -34,8 +34,9 @@ it.skipIf(process.platform === 'win32')('publishes a given tarball', async () =>
 })
 
 it.skipIf(process.platform === 'win32')('rejects failed npm invocations', async () => {
-  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nexit 7\n', { mode: 0o755 })
-  await expect(npmPublish({ cwd, publish: { args: ['--dry-run'] } } as ChangelogConfig)).rejects.toMatchObject({ exitCode: 7 })
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\necho "npm error code ENEEDAUTH" >&2\nexit 7\n', { mode: 0o755 })
+  const result = npmPublish({ cwd, publish: { args: ['--dry-run'] } } as ChangelogConfig)
+  await expect(result).rejects.toMatchObject({ exitCode: 7, message: expect.stringContaining('ENEEDAUTH') })
 })
 
 it.skipIf(process.platform === 'win32').each([

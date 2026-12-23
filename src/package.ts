@@ -131,7 +131,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
 
   const markdown = await generateMarkDown(commits, {
     ...changelogenConfig,
-    from: latestTag ?? 'main',
+    from: latestTag ?? '',
   })
 
   const displayOnly = !config.bump && !config.release

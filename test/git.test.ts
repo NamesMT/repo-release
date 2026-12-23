@@ -248,4 +248,6 @@ it('releases the current version of a package that has no release yet', async ()
   await processPackage(config)
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@0.1.0')
   await expect(processPackage(config)).rejects.toThrow('not greater')
+  // There is no earlier release to compare with.
+  expect(git('show', 'HEAD:a package/CHANGELOG.md')).not.toContain('compare changes')
 })

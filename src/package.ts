@@ -204,7 +204,7 @@ async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, d
       await npmPublish(changelogenConfig, tarball)
     }
     catch (cause) {
-      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.${tarball ? ` Retry from the tag with pnpm publish ${npmPublishFlags(changelogenConfig, pkg).join(' ')}, because npm does not resolve workspace: and catalog: ranges.` : ''}`, { cause })
+      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.${tarball ? ` Retry from the tag with pnpm publish --no-git-checks ${npmPublishFlags(changelogenConfig, pkg).join(' ')}, because npm does not resolve workspace: and catalog: ranges.` : ''}`, { cause })
     }
   }
 }

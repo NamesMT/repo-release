@@ -15,27 +15,32 @@ const cli = defineCommand({
     version: packageJson.version,
   },
   args: {
-    github: {
+    'github': {
       type: 'boolean',
       description: 'Sync a GitHub release (needs --push, on by default with it, disable with --no-github)',
     },
-    push: {
+    'push': {
       type: 'boolean',
     },
-    release: {
+    'release': {
       type: 'boolean',
     },
-    publish: {
+    'publish': {
       type: 'boolean',
     },
-    pkg: {
+    'pkg': {
       type: 'string',
     },
-    bump: {
+    'bump': {
       type: 'boolean',
     },
-    r: {
+    'r': {
       type: 'string',
+    },
+    'dry-run': {
+      type: 'boolean',
+      alias: 'dryRun',
+      description: 'Check a --release and print its steps without writing, pushing or publishing',
     },
   },
   async run({ args }) {
@@ -47,6 +52,7 @@ const cli = defineCommand({
       pkg,
       bump,
       r,
+      'dry-run': dryRun,
     } = args
 
     const cwd = process.cwd()
@@ -90,6 +96,7 @@ const cli = defineCommand({
       push,
       release,
       publish,
+      dryRun,
       version,
     })
 

@@ -39,11 +39,10 @@ export async function pnpmPack(cwd: string, directory: string): Promise<string> 
   return join(directory, tarball)
 }
 
-export async function npmPublish(config: ChangelogConfig, tarball?: string): Promise<string> {
-  const pkg = await readPackageJSON(config)
-
+/** The npm publish flags that follow from the package and its version. */
+export function npmPublishFlags(config: ChangelogConfig, pkg: PackageJson): string[] {
   const publishConfig: PackageJson['publishConfig'] & { provenance?: boolean } = pkg.publishConfig ?? {}
-  const args = [...config.publish.args || []]
+  const args: string[] = []
 
   // npm ignores publishConfig keys that are also given as flags, so carry its values over.
   if (!config.publish.private && !pkg.private) {
@@ -69,6 +68,11 @@ export async function npmPublish(config: ChangelogConfig, tarball?: string): Pro
     args.push('--provenance')
   }
 
+  return args
+}
+
+export async function npmPublish(config: ChangelogConfig, tarball?: string): Promise<string> {
+  const args = [...config.publish.args || [], ...npmPublishFlags(config, await readPackageJSON(config))]
   const result = await x('npm', ['publish', ...(tarball ? [tarball] : []), ...args], {
     nodePath: false,
     nodeOptions: { cwd: config.cwd },

@@ -13,7 +13,6 @@
 [![npm downloads][npm-downloads-src]][npm-downloads-href]
 [![Codecov][codecov-src]][codecov-href]
 [![Bundlejs][bundlejs-src]][bundlejs-href]
-[![TypeDoc][TypeDoc-src]][TypeDoc-href]
 
 * [repo-release ](#repo-release-)
   * [Overview](#overview)
@@ -96,5 +95,3 @@ https://github.com/hywax/changelogen-monorepo - amazing work by @hywax, this pac
 [bundlejs-href]: https://bundlejs.com/?q=repo-release
 [jsDocs-src]: https://img.shields.io/badge/Check_out-jsDocs.io---?labelColor=18181B&color=F0DB4F
 [jsDocs-href]: https://www.jsdocs.io/package/repo-release
-[TypeDoc-src]: https://img.shields.io/badge/Check_out-TypeDoc---?labelColor=18181B&color=F0DB4F
-[TypeDoc-href]: https://namesmt.github.io/repo-release/

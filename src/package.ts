@@ -99,6 +99,11 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     },
   })
 
+  const syncGithub = config.release && (config.github ?? config.push) && changelogenConfig.repo?.provider === 'github'
+  // GitHub creates a missing tag itself, on the default branch instead of the release commit.
+  if (syncGithub && !config.push)
+    throw new Error('--github needs --push, because GitHub can only release a pushed tag')
+
   const pkg = await readPackageJSON(changelogenConfig)
   const version = config.version
   if (version !== undefined) {
@@ -173,7 +178,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
       }
     }
 
-    if ((config.github ?? config.push) && changelogenConfig.repo?.provider === 'github') {
+    if (syncGithub) {
       await githubRelease(changelogenConfig, {
         version: `${config.name}@${changelogenConfig.newVersion}`,
         prerelease: Boolean(semver.prerelease(changelogenConfig.newVersion!)),

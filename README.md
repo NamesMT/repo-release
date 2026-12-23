@@ -39,12 +39,12 @@ npx repo-release --pkg my-package -r 1.2.3
 
 - `--pkg <package>` selects a workspace package. Omit it to choose interactively.
 - Changelogs start at the highest valid package version tag reachable from the current commit. Fetch the release history and tags in CI before running `repo-release`.
-- `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. Without `--push`, `--github` or `--publish`, the release stays local.
+- `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. Without `--push` or `--publish`, the release stays local.
 - `--bump` selects the automatic version strategy. It stops when the package has no commits since its last tag, so repeating a command cannot ship an empty version. Use `-r <version>` for an explicit version greater than the current package version; the first release may use the current version. The CLI checks the version and local tag before writing release files.
 - `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.
 - Prerelease versions such as `2.0.0-rc.1` are marked as prereleases on GitHub. npm uses `next` instead of `latest` for them. Set `publish.tag` or the package's `publishConfig.tag` to another channel such as `canary` to override `next`.
 - Packages are published with public access unless `publishConfig.access` says otherwise. When releasing an older line, set `publish.tag` or `publishConfig.tag` (e.g. `v1-lts`): npm refuses to move `latest` back to a lower version.
-- GitHub release sync defaults to the value of `--push`. Use `--no-github` to push without creating a GitHub release, or `--github` to request sync explicitly. This replaces the previous automatic sync for local releases.
+- GitHub release sync defaults to the value of `--push`. Use `--no-github` to push without creating a GitHub release. `--github` without `--push` is refused, because GitHub would create the missing tag on the wrong commit.
 - `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
   Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.
 

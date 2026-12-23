@@ -1,4 +1,5 @@
 import type { ChangelogConfig, GitCommit, ResolvedChangelogConfig } from 'changelogen'
+import type { PackageJson } from 'pkg-types'
 import { existsSync, promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { bumpVersion, determineSemverChange, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
@@ -7,7 +8,7 @@ import { join } from 'pathe'
 import semver from 'semver'
 import { getGitDiff, git } from './git'
 import { githubRelease } from './github'
-import { isPnpmWorkspace, npmPublish, pnpmPack, readPackageJSON, workspaceRanges } from './npm'
+import { isPnpmWorkspace, npmPublish, npmPublishFlags, pnpmPack, readPackageJSON, workspaceRanges } from './npm'
 
 export interface ProcessPackageConfig {
   name: string
@@ -17,6 +18,7 @@ export interface ProcessPackageConfig {
   github?: boolean
   release?: boolean
   publish?: boolean
+  dryRun?: boolean
   version?: string
 }
 
@@ -24,6 +26,7 @@ export interface ProcessPackageConfig {
 interface ReleasePlan {
   config: ProcessPackageConfig
   changelogenConfig: ResolvedChangelogConfig
+  pkg: PackageJson
   commits: GitCommit[]
   tag: string
   markdown: string
@@ -125,12 +128,11 @@ async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
   )
   const commits = parseCommits(rawCommits, changelogenConfig)
 
-  if (config.release) {
+  if (version === undefined) {
     // Without this, repeating a command whose publish step failed would ship an empty patch version.
-    if (version === undefined && rawCommits.length === 0)
+    if (rawCommits.length === 0)
       throw new Error(`No commits for ${config.name} since ${latestTag ?? 'the start of the history'}. Use -r <version> to release anyway`)
-
-    changelogenConfig.newVersion = version ?? nextVersion(commits, changelogenConfig, pkg.version)
+    changelogenConfig.newVersion = nextVersion(commits, changelogenConfig, pkg.version)
   }
 
   const tag = `${config.name}@${changelogenConfig.newVersion}`
@@ -147,7 +149,7 @@ async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
   if (ranges.length > 0 && !await isPnpmWorkspace(config.path))
     throw new Error(`npm cannot publish ${ranges.join(', ')}. Outside a pnpm workspace, use plain version ranges`)
 
-  return { config, changelogenConfig, commits, tag, markdown, destination, syncGithub, publish, pack: ranges.length > 0 }
+  return { config, changelogenConfig, pkg, commits, tag, markdown, destination, syncGithub, publish, pack: ranges.length > 0 }
 }
 
 /**
@@ -207,10 +209,24 @@ async function publishRelease({ config, changelogenConfig, tag, markdown, destin
   }
 }
 
+function describePlan({ config, changelogenConfig, pkg, tag, destination, syncGithub, publish, pack }: ReleasePlan): string {
+  const prerelease = semver.prerelease(changelogenConfig.newVersion!)
+  const steps = [
+    `commit ${pkg.version} -> ${changelogenConfig.newVersion} and tag ${tag}`,
+    destination && `push the commit and tag to ${destination.remote} ${destination.branch}`,
+    syncGithub && `create a GitHub ${prerelease ? 'prerelease' : 'release'} on ${changelogenConfig.repo!.repo}`,
+    publish && `npm publish ${npmPublishFlags(changelogenConfig, pkg).join(' ')}${pack ? ' (tarball from pnpm pack)' : ''}`,
+    config.publish && !publish && 'skip npm, the package is private',
+  ]
+  return `Dry run, nothing was changed. This release would:\n${steps.filter(Boolean).map(step => `- ${step}`).join('\n')}`
+}
+
 export async function processPackage(config: ProcessPackageConfig): Promise<void> {
   const plan = await planRelease(config)
-  if (!config.release) {
+  if (!config.release || config.dryRun) {
     consola.log(`\n\n${plan.markdown}\n\n`)
+    if (config.release)
+      consola.log(describePlan(plan))
     return
   }
 

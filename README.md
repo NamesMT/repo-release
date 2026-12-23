@@ -31,10 +31,16 @@
 npx repo-release [...args]
 ```
 
-Preview a package changelog without changing files, committing, or tagging. The version is used for the preview only.
+Preview a package changelog without changing files, committing, or tagging. Use `--bump` instead of `-r` to see the automatic version.
 
 ```bash
 npx repo-release --pkg my-package -r 1.2.3
+```
+
+Add `--dry-run` to a release command to run its checks and list what it would commit, push, release and publish. It does not contact the push remote or npm, and does not build the package.
+
+```bash
+npx repo-release --pkg my-package --bump --release --push --publish --dry-run
 ```
 
 - `--pkg <package>` selects a workspace package. Omit it to choose interactively.
@@ -50,7 +56,7 @@ npx repo-release --pkg my-package -r 1.2.3
   In a pnpm workspace, a package whose dependencies use `workspace:` or `catalog:` ranges is packed with `pnpm pack` before the release commit, and npm publishes that tarball with the real versions. This runs `prepublishOnly`, but not the `publish` and `postpublish` scripts. Other packages are published by npm directly. Elsewhere such ranges stop the release.
   Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.
 
-E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.
+E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `pnpm run repo-release <pkg-name> --publish` or `npm run repo-release -- <pkg-name> --publish` to release/publish a package in your monorepo.
 
 ## If a release stops
 

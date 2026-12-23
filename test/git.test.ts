@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import consola from 'consola'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getGitDiff } from '../src/git'
 import { githubRelease } from '../src/github'
@@ -332,5 +333,42 @@ it('does not release a package that cannot be packed', { timeout: 60_000 }, asyn
   await expect(processPackage(config)).rejects.toThrow('dep@workspace:^')
   expect(git('rev-parse', 'HEAD')).toBe(head)
   expect(git('diff', '--name-only')).toBe('')
+  expect(npmPublish).not.toHaveBeenCalled()
+})
+
+it('shows an automatic version and every step without writing anything', async () => {
+  vi.mocked(npmPublish).mockReset()
+  vi.mocked(githubRelease).mockClear()
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  const remote = join(root, 'release.git')
+  git('init', '--bare', '-q', remote)
+  git('remote', 'add', 'origin', remote)
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', repository: 'example/fixture' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'feat: update demo')
+  git('push', '-qu', 'origin', 'HEAD')
+  const refs = git('for-each-ref')
+  const log = vi.spyOn(consola, 'log').mockImplementation(() => {})
+  const config = { path, cwd: root, name: 'demo' }
+
+  await processPackage(config)
+  expect(log.mock.lastCall![0]).toContain('## demo@1.1.0')
+
+  await processPackage({ ...config, version: '2.0.0-rc.1', release: true, push: true, publish: true, dryRun: true })
+  const output = log.mock.calls.flat().join('\n')
+  expect(output).toContain('## demo@2.0.0-rc.1')
+  expect(output).toContain(`to origin ${git('symbolic-ref', 'HEAD')}`)
+  expect(output).toContain('prerelease on example/fixture')
+  expect(output).toContain('npm publish --access public --tag next')
+  log.mockRestore()
+
+  // The same checks as a real release.
+  git('tag', 'demo@1.1.0', git('commit-tree', 'HEAD^{tree}', '-m', 'released from another branch'))
+  await expect(processPackage({ ...config, version: '1.1.0', release: true, dryRun: true })).rejects.toThrow('already exists')
+  git('tag', '-d', 'demo@1.1.0')
+  expect(git('for-each-ref')).toBe(refs)
+  expect(git('status', '--porcelain', 'a package')).toBe('')
+  expect(githubRelease).not.toHaveBeenCalled()
   expect(npmPublish).not.toHaveBeenCalled()
 })

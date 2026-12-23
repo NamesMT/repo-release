@@ -99,6 +99,9 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     },
   })
 
+  // Changelogen prints the raw address of every author it cannot match to a GitHub user.
+  changelogenConfig.hideAuthorEmail ??= true
+
   const syncGithub = config.release && (config.github ?? config.push) && changelogenConfig.repo?.provider === 'github'
   // GitHub creates a missing tag itself, on the default branch instead of the release commit.
   if (syncGithub && !config.push)

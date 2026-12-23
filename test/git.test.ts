@@ -8,6 +8,11 @@ import { githubRelease } from '../src/github'
 import { npmPublish } from '../src/npm'
 import { processPackage } from '../src/package'
 
+// Changelogen keeps the fetch it finds on import and uses it to look up commit authors.
+vi.hoisted(() => {
+  globalThis.fetch = () => Promise.reject(new Error('offline'))
+})
+
 vi.mock('../src/github', () => ({ githubRelease: vi.fn() }))
 
 vi.mock('../src/npm', async (importOriginal) => {
@@ -267,4 +272,17 @@ it('refuses a GitHub release for a tag that is not pushed', async () => {
   expect(git('rev-parse', 'HEAD')).toBe(head)
   expect(githubRelease).not.toHaveBeenCalled()
   await processPackage(config)
+})
+
+it.each([
+  [undefined, '- Test | User\n'],
+  [false, '- Test | User <test@example.com>\n'],
+])('credits an author GitHub does not know with hideAuthorEmail %s', async (hideAuthorEmail, expected) => {
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', private: true, changelog: { hideAuthorEmail } }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  await processPackage({ path, cwd: root, name: 'demo', release: true })
+  expect(git('show', 'HEAD:a package/CHANGELOG.md')).toContain(expected.trim())
+  expect(git('show', 'HEAD:a package/CHANGELOG.md').includes('test@example.com')).toBe(hideAuthorEmail === false)
 })

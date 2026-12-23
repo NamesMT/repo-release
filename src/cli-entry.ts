@@ -17,7 +17,7 @@ const cli = defineCommand({
   args: {
     github: {
       type: 'boolean',
-      description: 'Sync a GitHub release (defaults to --push, disable with --no-github)',
+      description: 'Sync a GitHub release (needs --push, on by default with it, disable with --no-github)',
     },
     push: {
       type: 'boolean',

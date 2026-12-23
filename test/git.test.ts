@@ -133,7 +133,6 @@ it('does not update the remote branch if the package tag conflicts', async () =>
 it.each([
   [true, undefined, 1],
   [true, false, 0],
-  [false, true, 1],
   [false, undefined, 0],
 ] as const)('controls GitHub sync for push=%s and github=%s', async (push, github, expected) => {
   vi.mocked(githubRelease).mockClear()
@@ -155,16 +154,19 @@ it.each([
 it.each(['github', 'npm'])('stops at a failed %s step without replaying the release', async (step) => {
   vi.clearAllMocks()
   git('config', 'user.name', 'release[bot]')
-  git('remote', 'add', 'origin', 'https://github.com/example/fixture.git')
+  const remote = join(root, 'release.git')
+  git('init', '--bare', '-q', remote)
+  git('remote', 'add', 'origin', remote)
   const path = join(root, 'a package')
-  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', repository: 'example/fixture' }))
   git('add', 'a package')
   git('commit', '-qm', 'fix: update demo')
+  git('push', '-qu', 'origin', 'HEAD')
   if (step === 'github')
     vi.mocked(githubRelease).mockRejectedValueOnce(new Error('GitHub unavailable'))
   else
     vi.mocked(npmPublish).mockRejectedValueOnce(new Error('timeout'))
-  const result = processPackage({ path, cwd: root, name: 'demo', version: '1.0.1', release: true, github: true, publish: true })
+  const result = processPackage({ path, cwd: root, name: 'demo', version: '1.0.1', release: true, push: true, publish: true })
   await expect(result).rejects.toThrow(step === 'github' ? 'GitHub unavailable' : 'npm view demo@1.0.1 version')
   expect(npmPublish).toHaveBeenCalledTimes(step === 'github' ? 0 : 1)
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
@@ -250,4 +252,19 @@ it('releases the current version of a package that has no release yet', async ()
   await expect(processPackage(config)).rejects.toThrow('not greater')
   // There is no earlier release to compare with.
   expect(git('show', 'HEAD:a package/CHANGELOG.md')).not.toContain('compare changes')
+})
+
+it('refuses a GitHub release for a tag that is not pushed', async () => {
+  vi.mocked(githubRelease).mockClear()
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', repository: 'example/fixture' }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  const head = git('rev-parse', 'HEAD')
+  const config = { path, cwd: root, name: 'demo', version: '1.0.1', github: true }
+  await expect(processPackage({ ...config, release: true })).rejects.toThrow('--github needs --push')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(githubRelease).not.toHaveBeenCalled()
+  await processPackage(config)
 })

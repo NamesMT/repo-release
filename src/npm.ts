@@ -1,9 +1,11 @@
 import type { ChangelogConfig } from 'changelogen'
 import type { PackageJson } from 'pkg-types'
+import { promises as fsp } from 'node:fs'
 import process from 'node:process'
-import { resolve } from 'pathe'
+import { join, resolve } from 'pathe'
 import {
   readPackageJSON as _readPackageJSON,
+  findNearestFile,
 } from 'pkg-types'
 import semver from 'semver'
 import { isCI, provider } from 'std-env'
@@ -15,7 +17,29 @@ export function readPackageJSON(config: ChangelogConfig): Promise<PackageJson> {
   return _readPackageJSON(path)
 }
 
-export async function npmPublish(config: ChangelogConfig): Promise<string> {
+/** Dependencies whose ranges only the workspace's package manager can resolve. npm would publish them as they are. */
+export function workspaceRanges(pkg: PackageJson): string[] {
+  return [pkg.dependencies, pkg.peerDependencies, pkg.optionalDependencies]
+    .flatMap(dependencies => Object.entries(dependencies ?? {}))
+    .filter(([, range]) => /^(?:workspace|catalog):/.test(range))
+    .map(([name, range]) => `${name}@${range}`)
+}
+
+export async function isPnpmWorkspace(path: string): Promise<boolean> {
+  return findNearestFile('pnpm-workspace.yaml', { startingFrom: path }).then(() => true, () => false)
+}
+
+/** Packs into the given empty directory. Unlike npm, pnpm replaces workspace: and catalog: ranges. */
+export async function pnpmPack(cwd: string, directory: string): Promise<string> {
+  const options = { nodePath: false, nodeOptions: { cwd }, throwOnError: true }
+  // Neither pnpm pack nor npm publish runs this script when a tarball is published.
+  await x('pnpm', ['run', '--if-present', 'prepublishOnly'], options)
+  await x('pnpm', ['pack', '--pack-destination', directory], options)
+  const [tarball] = await fsp.readdir(directory)
+  return join(directory, tarball)
+}
+
+export async function npmPublish(config: ChangelogConfig, tarball?: string): Promise<string> {
   const pkg = await readPackageJSON(config)
 
   const publishConfig: PackageJson['publishConfig'] & { provenance?: boolean } = pkg.publishConfig ?? {}
@@ -45,7 +69,7 @@ export async function npmPublish(config: ChangelogConfig): Promise<string> {
     args.push('--provenance')
   }
 
-  const result = await x('npm', ['publish', ...args], {
+  const result = await x('npm', ['publish', ...(tarball ? [tarball] : []), ...args], {
     nodePath: false,
     nodeOptions: { cwd: config.cwd },
     throwOnError: true,

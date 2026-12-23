@@ -28,6 +28,11 @@ it.skipIf(process.platform === 'win32')('passes npm each configured argument lit
   expect(await npmPublish(config)).toBe([cwd, 'publish', ...args, '--tag', 'next'].join('\n'))
 })
 
+it.skipIf(process.platform === 'win32')('publishes a given tarball', async () => {
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+  expect(await npmPublish({ cwd, publish: {} } as ChangelogConfig, '/some folder/demo.tgz')).toBe('publish\n/some folder/demo.tgz')
+})
+
 it.skipIf(process.platform === 'win32')('rejects failed npm invocations', async () => {
   writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nexit 7\n', { mode: 0o755 })
   await expect(npmPublish({ cwd, publish: { args: ['--dry-run'] } } as ChangelogConfig)).rejects.toMatchObject({ exitCode: 7 })

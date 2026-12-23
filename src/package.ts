@@ -104,7 +104,8 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   if (version !== undefined) {
     if (semver.valid(version) !== version)
       throw new Error(`Invalid version "${version}". Use a version like 1.2.3 or 1.2.3-rc.1`)
-    if (pkg.version && !semver.gt(version, pkg.version))
+    // A package without a release may start with the version it already has.
+    if (pkg.version && !semver.gt(version, pkg.version) && (latestTag || version !== pkg.version))
       throw new Error(`${version} is not greater than ${pkg.version}`)
   }
 

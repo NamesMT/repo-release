@@ -179,7 +179,7 @@ async function prepareRelease({ config, changelogenConfig, commits, tag, markdow
   }
 }
 
-async function publishRelease({ config, changelogenConfig, tag, markdown, destination, syncGithub, publish }: ReleasePlan, tarball?: string): Promise<void> {
+async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, destination, syncGithub, publish }: ReleasePlan, tarball?: string): Promise<void> {
   if (destination) {
     const refs = [`HEAD:${destination.branch}`, `refs/tags/${tag}`]
     try {
@@ -204,7 +204,7 @@ async function publishRelease({ config, changelogenConfig, tag, markdown, destin
       await npmPublish(changelogenConfig, tarball)
     }
     catch (cause) {
-      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.${tarball ? ' Retry from the tag with pnpm publish, because npm does not resolve workspace: and catalog: ranges.' : ''}`, { cause })
+      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.${tarball ? ` Retry from the tag with pnpm publish ${npmPublishFlags(changelogenConfig, pkg).join(' ')}, because npm does not resolve workspace: and catalog: ranges.` : ''}`, { cause })
     }
   }
 }

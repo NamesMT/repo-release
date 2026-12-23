@@ -42,7 +42,8 @@ npx repo-release --pkg my-package -r 1.2.3
 - `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. Without `--push`, `--github` or `--publish`, the release stays local.
 - `--bump` selects the automatic version strategy. Use `-r <version>` for an explicit version greater than the current package version. The CLI checks the version and local tag before writing release files.
 - `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.
-- Prerelease versions such as `2.0.0-rc.1` are marked as prereleases on GitHub. npm uses `next` instead of `latest` for them. Set `publish.tag` to another channel such as `canary` to override `next`.
+- Prerelease versions such as `2.0.0-rc.1` are marked as prereleases on GitHub. npm uses `next` instead of `latest` for them. Set `publish.tag` or the package's `publishConfig.tag` to another channel such as `canary` to override `next`.
+- Packages are published with public access unless `publishConfig.access` says otherwise. When releasing an older line, set `publish.tag` or `publishConfig.tag` (e.g. `v1-lts`): npm refuses to move `latest` back to a lower version.
 - GitHub release sync defaults to the value of `--push`. Use `--no-github` to push without creating a GitHub release, or `--github` to request sync explicitly. This replaces the previous automatic sync for local releases.
 - `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
   Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.

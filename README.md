@@ -93,5 +93,3 @@ https://github.com/hywax/changelogen-monorepo - amazing work by @hywax, this pac
 [license-href]: https://github.com/namesmt/repo-release/blob/main/LICENSE
 [bundlejs-src]: https://img.shields.io/bundlejs/size/repo-release?labelColor=18181B&color=F0DB4F
 [bundlejs-href]: https://bundlejs.com/?q=repo-release
-[jsDocs-src]: https://img.shields.io/badge/Check_out-jsDocs.io---?labelColor=18181B&color=F0DB4F
-[jsDocs-href]: https://www.jsdocs.io/package/repo-release

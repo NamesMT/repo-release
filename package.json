@@ -44,8 +44,6 @@
     "check": "pnpm run lint && pnpm run test:types && vitest run --coverage",
     "stub": "obuild --stub",
     "build": "obuild",
-    "prerelease": "pnpm run quickcheck",
-    "release": "pnpm dlx changelogen@latest --release --push --publish",
     "prepare": "simple-git-hooks 1>&2",
     "prepack": "pnpm run build 1>&2"
   },

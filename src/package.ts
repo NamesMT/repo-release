@@ -1,4 +1,4 @@
-import type { ChangelogConfig, GitCommit } from 'changelogen'
+import type { ChangelogConfig, GitCommit, ResolvedChangelogConfig } from 'changelogen'
 import { existsSync, promises as fsp } from 'node:fs'
 import { bumpVersion, determineSemverChange, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
 import consola from 'consola'
@@ -11,15 +11,23 @@ export interface ProcessPackageConfig {
   name: string
   path: string
   cwd: string
-  commit?: boolean
-  tag?: boolean
   push?: boolean
   github?: boolean
   release?: boolean
-  bump?: boolean
-  output?: boolean
   publish?: boolean
   version?: string
+}
+
+/** Everything a release does, worked out before anything is written. */
+interface ReleasePlan {
+  config: ProcessPackageConfig
+  changelogenConfig: ResolvedChangelogConfig
+  commits: GitCommit[]
+  tag: string
+  markdown: string
+  destination?: { remote: string, branch: string }
+  syncGithub: boolean
+  publish: boolean
 }
 
 function packageLatestVersion(name: string, cwd: string): string | undefined {
@@ -74,19 +82,7 @@ async function writeChangelog(file: string, markdown: string): Promise<void> {
   await fsp.writeFile(file, changelogMD)
 }
 
-function commitAndTag(config: ProcessPackageConfig, changelogenConfig: ChangelogConfig, tag: string, files: string[]): void {
-  const fill = (template: string): string => template.replaceAll('{{newVersion}}', changelogenConfig.newVersion!)
-
-  if (config.commit !== false) {
-    git(['--literal-pathspecs', 'add', '--', ...files], config.cwd)
-    git(['--literal-pathspecs', 'commit', '--only', '-m', fill(changelogenConfig.templates.commitMessage!), '--', ...files], config.cwd)
-  }
-
-  if (config.tag !== false)
-    git(['tag', changelogenConfig.signTags ? '-s' : '-a', '-m', fill(changelogenConfig.templates.tagMessage!), '--', tag], config.cwd)
-}
-
-export async function processPackage(config: ProcessPackageConfig): Promise<void> {
+async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
   const destination = config.release && config.push ? releaseDestination(config.cwd) : undefined
   const latestTag = packageLatestVersion(config.name, config.cwd)
   const changelogenConfig = await loadChangelogConfig(config.path, {
@@ -102,7 +98,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   // Changelogen prints the raw address of every author it cannot match to a GitHub user.
   changelogenConfig.hideAuthorEmail ??= true
 
-  const syncGithub = config.release && (config.github ?? config.push) && changelogenConfig.repo?.provider === 'github'
+  const syncGithub = Boolean(config.release && (config.github ?? config.push) && changelogenConfig.repo?.provider === 'github')
   // GitHub creates a missing tag itself, on the default branch instead of the release commit.
   if (syncGithub && !config.push)
     throw new Error('--github needs --push, because GitHub can only release a pushed tag')
@@ -125,7 +121,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   )
   const commits = parseCommits(rawCommits, changelogenConfig)
 
-  if (config.bump || config.release) {
+  if (config.release) {
     // Without this, repeating a command whose publish step failed would ship an empty patch version.
     if (version === undefined && rawCommits.length === 0)
       throw new Error(`No commits for ${config.name} since ${latestTag ?? 'the start of the history'}. Use -r <version> to release anyway`)
@@ -134,7 +130,7 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
   }
 
   const tag = `${config.name}@${changelogenConfig.newVersion}`
-  if (config.release && config.tag !== false && git(['tag', '--list', tag], config.cwd).trim())
+  if (config.release && git(['tag', '--list', tag], config.cwd).trim())
     throw new Error(`Tag ${tag} already exists`)
 
   const markdown = await generateMarkDown(commits, {
@@ -142,61 +138,67 @@ export async function processPackage(config: ProcessPackageConfig): Promise<void
     from: latestTag ?? '',
   })
 
-  const displayOnly = !config.bump && !config.release
-  if (displayOnly) {
-    consola.log(`\n\n${markdown}\n\n`)
+  return { config, changelogenConfig, commits, tag, markdown, destination, syncGithub, publish: Boolean(config.publish && !pkg.private) }
+}
+
+/** Writes, commits and tags the release locally, or leaves the repository as it was. */
+async function prepareRelease({ config, changelogenConfig, commits, tag, markdown }: ReleasePlan): Promise<void> {
+  const { output, templates, newVersion, signTags } = changelogenConfig
+  const fill = (template: string): string => template.replaceAll('{{newVersion}}', newVersion!)
+  const files = [output, `${config.path}/package.json`].filter(file => typeof file === 'string')
+  const restore = await snapshot(files, config.cwd)
+  try {
+    await bumpVersion(commits, changelogenConfig)
+    if (typeof output === 'string')
+      await writeChangelog(output, markdown)
+
+    git(['--literal-pathspecs', 'add', '--', ...files], config.cwd)
+    git(['--literal-pathspecs', 'commit', '--only', '-m', fill(templates.commitMessage!), '--', ...files], config.cwd)
+    git(['tag', signTags ? '-s' : '-a', '-m', fill(templates.tagMessage!), '--', tag], config.cwd)
   }
+  catch (cause) {
+    await restore()
+    throw new Error(`Could not create ${tag}. The release files were restored and nothing was released.`, { cause })
+  }
+}
 
-  if (!displayOnly) {
-    const files = [changelogenConfig.output, `${config.path}/package.json`].filter(f => typeof f === 'string')
-    const restore = await snapshot(files, config.cwd)
+async function publishRelease({ config, changelogenConfig, tag, markdown, destination, syncGithub, publish }: ReleasePlan): Promise<void> {
+  if (destination) {
+    const refs = [`HEAD:${destination.branch}`, `refs/tags/${tag}`]
     try {
-      await bumpVersion(commits, changelogenConfig)
-      if (typeof changelogenConfig.output === 'string')
-        await writeChangelog(changelogenConfig.output, markdown)
-
-      if (config.release)
-        commitAndTag(config, changelogenConfig, tag, files)
+      // Disable push.followTags even when enabled in the user's Git config.
+      git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, ...refs], config.cwd)
     }
     catch (cause) {
-      await restore()
-      throw new Error(`Could not create ${tag}. The release files were restored and nothing was released.`, { cause })
+      throw new Error(`Push failed. ${tag} is committed and tagged locally. Do not release again: fix the cause, then run git push --atomic ${destination.remote} ${refs.join(' ')}`, { cause })
     }
   }
-  else if (config.output && typeof changelogenConfig.output === 'string') {
-    await writeChangelog(changelogenConfig.output, markdown)
+
+  if (syncGithub) {
+    await githubRelease(changelogenConfig, {
+      version: tag,
+      prerelease: Boolean(semver.prerelease(changelogenConfig.newVersion!)),
+      body: markdown.split('\n').slice(2).join('\n'),
+    })
   }
 
-  if (config.release) {
-    if (destination) {
-      const refs = [`HEAD:${destination.branch}`]
-      if (config.tag !== false)
-        refs.push(`refs/tags/${tag}`)
-      try {
-        // Disable push.followTags even when enabled in the user's Git config.
-        git(['push', '--atomic', '--no-follow-tags', '--', destination.remote, ...refs], config.cwd)
-      }
-      catch (cause) {
-        throw new Error(`Push failed. ${tag} is committed and tagged locally. Do not release again: fix the cause, then run git push --atomic ${destination.remote} ${refs.join(' ')}`, { cause })
-      }
+  if (publish) {
+    try {
+      await npmPublish(changelogenConfig)
     }
-
-    if (syncGithub) {
-      await githubRelease(changelogenConfig, {
-        version: `${config.name}@${changelogenConfig.newVersion}`,
-        prerelease: Boolean(semver.prerelease(changelogenConfig.newVersion!)),
-        body: markdown.split('\n').slice(2).join('\n'),
-      })
-    }
-
-    if (config.publish && !pkg.private) {
-      try {
-        await npmPublish(changelogenConfig)
-      }
-      catch (cause) {
-        const spec = `${config.name}@${changelogenConfig.newVersion}`
-        throw new Error(`npm publish failed for ${spec}. Check npm view ${spec} version and pending approvals before retrying publication. The version bump has already run.`, { cause })
-      }
+    catch (cause) {
+      throw new Error(`npm publish failed for ${tag}. Check npm view ${tag} version and pending approvals before retrying publication. The version bump has already run.`, { cause })
     }
   }
+}
+
+export async function processPackage(config: ProcessPackageConfig): Promise<void> {
+  const plan = await planRelease(config)
+  if (!config.release) {
+    consola.log(`\n\n${plan.markdown}\n\n`)
+    return
+  }
+
+  await prepareRelease(plan)
+  await publishRelease(plan)
 }

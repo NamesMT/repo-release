@@ -40,7 +40,7 @@ npx repo-release --pkg my-package -r 1.2.3
 - `--pkg <package>` selects a workspace package. Omit it to choose interactively.
 - Changelogs start at the highest valid package version tag reachable from the current commit. Fetch the release history and tags in CI before running `repo-release`.
 - `--release` writes the package version and changelog, commits those files and creates a tag. Unrelated staged files stay staged. Without `--push`, `--github` or `--publish`, the release stays local.
-- `--bump` selects the automatic version strategy. Use `-r <version>` for an explicit version greater than the current package version. The CLI checks the version and local tag before writing release files.
+- `--bump` selects the automatic version strategy. It stops when the package has no commits since its last tag, so repeating a command cannot ship an empty version. Use `-r <version>` for an explicit version greater than the current package version. The CLI checks the version and local tag before writing release files.
 - `--push` atomically pushes the current branch and its new package tag to the configured push remote when used with `--release`. Other local tags stay local.
 - Prerelease versions such as `2.0.0-rc.1` are marked as prereleases on GitHub. npm uses `next` instead of `latest` for them. Set `publish.tag` or the package's `publishConfig.tag` to another channel such as `canary` to override `next`.
 - Packages are published with public access unless `publishConfig.access` says otherwise. When releasing an older line, set `publish.tag` or `publishConfig.tag` (e.g. `v1-lts`): npm refuses to move `latest` back to a lower version.
@@ -51,6 +51,8 @@ npx repo-release --pkg my-package -r 1.2.3
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `npm run repo-release --publish` or `npm run repo-release <pkg-name> --publish` to release/publish a package in your monorepo.
 
 ## If a release stops
+
+If the local commit or tag fails, the version, changelog and commit are undone, so you can fix the cause and run the same command again. If the push fails, the commit and tag stay local and the error shows the `git push` command that finishes it.
 
 Check the remote tag, GitHub release and `npm view <package>@<version> version` before taking action. A registry timeout can happen after npm accepted an upload. Allow time for indexing and check staged approvals.
 

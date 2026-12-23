@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -124,7 +124,7 @@ it('does not update the remote branch if the package tag conflicts', async () =>
   git('push', '-qu', 'origin', 'HEAD')
   git('--git-dir', remote, 'tag', 'demo@1.0.1', before)
 
-  await expect(processPackage({ path, cwd: root, name: 'demo', github: false, version: '1.0.1', release: true, push: true })).rejects.toThrow()
+  await expect(processPackage({ path, cwd: root, name: 'demo', github: false, version: '1.0.1', release: true, push: true })).rejects.toThrow('committed and tagged locally')
   expect(git('rev-parse', 'HEAD')).not.toBe(before)
   expect(git('--git-dir', remote, 'rev-parse', branch)).toBe(before)
   expect(git('--git-dir', remote, 'rev-parse', 'demo@1.0.1')).toBe(before)
@@ -167,5 +167,72 @@ it.each(['github', 'npm'])('stops at a failed %s step without replaying the rele
   const result = processPackage({ path, cwd: root, name: 'demo', version: '1.0.1', release: true, github: true, publish: true })
   await expect(result).rejects.toThrow(step === 'github' ? 'GitHub unavailable' : 'npm view demo@1.0.1 version')
   expect(npmPublish).toHaveBeenCalledTimes(step === 'github' ? 0 : 1)
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
+})
+
+it('refuses an automatic release when the package has no new commits', async () => {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', private: true }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  const config = { path, cwd: root, name: 'demo', release: true }
+  await processPackage(config)
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
+  await expect(processPackage(config)).rejects.toThrow('No commits for demo since demo@1.0.1')
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
+  expect(git('status', '--porcelain')).toBe('')
+  // An explicit version is a decision to release anyway.
+  await processPackage({ ...config, version: '1.0.2' })
+  expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.2')
+})
+
+it('checks the tag of an automatic version before changing any files', async () => {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', private: true }))
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  const head = git('rev-parse', 'HEAD')
+  git('tag', 'demo@1.0.1', git('commit-tree', 'HEAD^{tree}', '-m', 'released from another branch'))
+  await expect(processPackage({ path, cwd: root, name: 'demo', release: true })).rejects.toThrow('demo@1.0.1 already exists')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(git('status', '--porcelain')).toBe('')
+})
+
+it.each([
+  ['commit', 'commit.gpgSign', undefined],
+  ['tag', 'tag.gpgSign', undefined],
+  ['commit', 'commit.gpgSign', '# Changelog\n\n## demo@1.0.0\n'],
+  ['tag', 'tag.gpgSign', '# Changelog\n\n## demo@1.0.0\n'],
+])('leaves nothing behind when the release %s fails', async (_step, setting, changelog) => {
+  git('config', 'user.name', 'release[bot]')
+  const path = join(root, 'a package')
+  const manifest = join(path, 'package.json')
+  writeFileSync(manifest, JSON.stringify({ name: 'demo', version: '1.0.0', private: true }))
+  if (changelog)
+    writeFileSync(join(path, 'CHANGELOG.md'), changelog)
+  git('add', 'a package')
+  git('commit', '-qm', 'fix: update demo')
+  // A repository with a single commit has no parent to compare with.
+  git('update-ref', 'HEAD', git('commit-tree', 'HEAD^{tree}', '-m', 'fix: update demo'))
+  const head = git('rev-parse', 'HEAD')
+  const before = readFileSync(manifest, 'utf8')
+  writeFileSync(join(root, 'other'), 'unrelated staged change')
+  git('add', 'other')
+  git('config', 'gpg.program', 'false')
+  git('config', setting, 'true')
+
+  const config = { path, cwd: root, name: 'demo', release: true }
+  await expect(processPackage(config)).rejects.toThrow('nothing was released')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(readFileSync(manifest, 'utf8')).toBe(before)
+  expect(existsSync(join(path, 'CHANGELOG.md'))).toBe(Boolean(changelog))
+  expect(git('status', '--porcelain')).toBe('M  other')
+  expect(git('tag')).toBe('demo@1.0.0')
+
+  // The same command works once the cause is fixed.
+  git('config', setting, 'false')
+  await processPackage(config)
   expect(git('tag', '--points-at', 'HEAD')).toBe('demo@1.0.1')
 })

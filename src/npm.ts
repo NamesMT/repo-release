@@ -18,15 +18,19 @@ export function readPackageJSON(config: ChangelogConfig): Promise<PackageJson> {
 export async function npmPublish(config: ChangelogConfig): Promise<string> {
   const pkg = await readPackageJSON(config)
 
+  const publishConfig: PackageJson['publishConfig'] & { provenance?: boolean } = pkg.publishConfig ?? {}
   const args = [...config.publish.args || []]
 
+  // npm ignores publishConfig keys that are also given as flags, so carry its values over.
   if (!config.publish.private && !pkg.private) {
-    args.push('--access', 'public')
+    args.push('--access', publishConfig.access ?? 'public')
   }
 
-  // Changelogen defaults to latest, including for release candidates.
+  // Changelogen defaults to latest, so that value does not tell us the user chose it.
+  // Without a tag npm uses latest too, but refuses to move it back to an older version.
+  let tag = config.publish.tag === 'latest' ? undefined : config.publish.tag
+  tag ||= publishConfig.tag
   const version = config.newVersion ?? pkg.version
-  let tag = config.publish.tag
   if (version && semver.prerelease(version) && (!tag || tag === 'latest'))
     tag = 'next'
   if (tag)
@@ -36,6 +40,7 @@ export async function npmPublish(config: ChangelogConfig): Promise<string> {
     isCI
     && provider === 'github_actions'
     && process.env.NPM_CONFIG_PROVENANCE !== 'false'
+    && publishConfig.provenance !== false
   ) {
     args.push('--provenance')
   }

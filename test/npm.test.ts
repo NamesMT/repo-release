@@ -6,6 +6,8 @@ import process from 'node:process'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { npmPublish } from '../src/npm'
 
+vi.mock('std-env', () => ({ isCI: true, provider: 'github_actions' }))
+
 let cwd: string
 beforeEach(() => {
   cwd = mkdtempSync(join(realpathSync(tmpdir()), 'npm fixture '))
@@ -32,11 +34,34 @@ it.skipIf(process.platform === 'win32')('rejects failed npm invocations', async 
 })
 
 it.skipIf(process.platform === 'win32').each([
-  ['2.0.0', 'latest', 'latest'],
-  ['2.0.0-rc.1', 'latest', 'next'],
-  ['2.0.0-alpha.1', 'canary', 'canary'],
-])('publishes %s with configured tag %s under %s', async (newVersion, tag, expected) => {
+  // An explicit latest would switch off npm's refusal to move that tag back to an older version.
+  ['2.0.0', 'latest', undefined, []],
+  ['2.0.0', 'latest', 'v2-lts', ['--tag', 'v2-lts']],
+  ['2.0.0-rc.1', 'latest', undefined, ['--tag', 'next']],
+  ['2.0.0-rc.1', 'latest', 'beta', ['--tag', 'beta']],
+  ['2.0.0-alpha.1', 'canary', 'beta', ['--tag', 'canary']],
+])('publishes %s with configured tag %s and publishConfig.tag %s using %j', async (newVersion, tag, packageTag, expected) => {
   writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'fixture', private: true, publishConfig: { tag: packageTag } }))
   const config = { cwd, newVersion, publish: { tag } } as ChangelogConfig
-  expect(await npmPublish(config)).toBe(`publish\n--tag\n${expected}`)
+  expect(await npmPublish(config)).toBe(['publish', ...expected].join('\n'))
+})
+
+it.skipIf(process.platform === 'win32').each([
+  [undefined, 'public'],
+  ['restricted', 'restricted'],
+])('publishes a package with publishConfig.access %s as %s', async (access, expected) => {
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: '@fixture/demo', version: '1.0.0', publishConfig: { access } }))
+  expect(await npmPublish({ cwd, publish: {} } as ChangelogConfig)).toBe(`publish\n--access\n${expected}`)
+})
+
+it.skipIf(process.platform === 'win32').each([
+  [undefined, ['--provenance']],
+  [false, []],
+])('publishes from GitHub Actions with publishConfig.provenance %s using %j', async (provenance, expected) => {
+  vi.stubEnv('NPM_CONFIG_PROVENANCE', undefined)
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'fixture', private: true, publishConfig: { provenance } }))
+  expect(await npmPublish({ cwd, publish: {} } as ChangelogConfig)).toBe(['publish', ...expected].join('\n'))
 })

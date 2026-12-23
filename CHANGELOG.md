@@ -1,6 +1,44 @@
 # Changelog
 
 
+## v0.8.0
+
+[compare changes](https://github.com/NamesMT/repo-release/compare/v0.7.1...v0.8.0)
+
+### 🚀 Enhancements
+
+- Add --dry-run and show the automatic version in previews ([5a97b81](https://github.com/NamesMT/repo-release/commit/5a97b81))
+
+### 🩹 Fixes
+
+- Respect the package's publishConfig when publishing to npm ([62b8599](https://github.com/NamesMT/repo-release/commit/62b8599))
+- Refuse empty automatic releases and undo a release that fails locally ([eeada44](https://github.com/NamesMT/repo-release/commit/eeada44))
+- Allow a first release of the current package version ([d492811](https://github.com/NamesMT/repo-release/commit/d492811))
+- Omit the compare link from a package's first release ([8c9a491](https://github.com/NamesMT/repo-release/commit/8c9a491))
+- Refuse a GitHub release for a tag that is not pushed ([e5f764f](https://github.com/NamesMT/repo-release/commit/e5f764f))
+- Keep author emails out of changelogs when the GitHub lookup fails ([5e9d1c6](https://github.com/NamesMT/repo-release/commit/5e9d1c6))
+- Publish resolved versions for workspace: and catalog: dependencies ([3b72770](https://github.com/NamesMT/repo-release/commit/3b72770))
+- Show why npm or pnpm failed ([571052e](https://github.com/NamesMT/repo-release/commit/571052e))
+- Suggest the right publish flags after a failed upload ([7de8a48](https://github.com/NamesMT/repo-release/commit/7de8a48))
+- Suggest a publish command that works from the tag ([76539bd](https://github.com/NamesMT/repo-release/commit/76539bd))
+
+### 💅 Refactors
+
+- Split a release into plan, prepare and publish steps ([f37fcc3](https://github.com/NamesMT/repo-release/commit/f37fcc3))
+
+### 🏡 Chore
+
+- Remove the TypeDoc workflow and badge, which have no API to document ([4d947db](https://github.com/NamesMT/repo-release/commit/4d947db))
+- Remove the release script that bypasses the workflow ([cbed0b2](https://github.com/NamesMT/repo-release/commit/cbed0b2))
+
+### 🤖 CI
+
+- Run release checks on pull requests and main with read-only permissions ([d3797f4](https://github.com/NamesMT/repo-release/commit/d3797f4))
+
+### ❤️ Contributors
+
+- Trung Dang ([@NamesMT](https://github.com/NamesMT))
+
 ## v0.7.1
 
 [compare changes](https://github.com/NamesMT/repo-release/compare/v0.7.0...v0.7.1)

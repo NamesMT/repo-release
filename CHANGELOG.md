@@ -1,6 +1,27 @@
 # Changelog
 
 
+## v0.9.0
+
+[compare changes](https://github.com/NamesMT/repo-release/compare/v0.8.0...v0.9.0)
+
+### 🚀 Enhancements
+
+- Release Rust crates to crates.io ([a96f994](https://github.com/NamesMT/repo-release/commit/a96f994))
+
+### 🩹 Fixes
+
+- **deps:** Update pnpm to 10.34.10 ([e6e4956](https://github.com/NamesMT/repo-release/commit/e6e4956))
+
+### 🤖 CI
+
+- Run release tools from the lockfile and pin actions ([1cbb4c3](https://github.com/NamesMT/repo-release/commit/1cbb4c3))
+- Pin the actions of the other workflows ([b0ecadf](https://github.com/NamesMT/repo-release/commit/b0ecadf))
+
+### ❤️ Contributors
+
+- Trung Dang ([@NamesMT](https://github.com/NamesMT))
+
 ## v0.8.0
 
 [compare changes](https://github.com/NamesMT/repo-release/compare/v0.7.1...v0.8.0)

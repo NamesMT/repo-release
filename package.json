@@ -21,6 +21,8 @@
     "bump",
     "publish",
     "changelogen",
+    "cargo",
+    "crates.io",
     "cli"
   ],
   "sideEffects": false,

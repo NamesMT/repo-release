@@ -9,19 +9,12 @@ import {
 } from 'pkg-types'
 import semver from 'semver'
 import { isCI, provider } from 'std-env'
-import { x } from 'tinyexec'
+import { run } from './run'
 
 export function readPackageJSON(config: ChangelogConfig): Promise<PackageJson> {
   const path = resolve(config.cwd, 'package.json')
 
   return _readPackageJSON(path)
-}
-
-async function run(command: string, args: string[], cwd: string): Promise<string> {
-  const result = await x(command, args, { nodePath: false, nodeOptions: { cwd } })
-  if (result.exitCode !== 0)
-    throw Object.assign(new Error(`${command} ${args[0]} failed:\n${result.stderr.trim() || result.stdout.trim()}`), { exitCode: result.exitCode })
-  return result.stdout.trim()
 }
 
 /** Dependencies whose ranges only the workspace's package manager can resolve. npm would publish them as they are. */

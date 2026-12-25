@@ -22,7 +22,7 @@
 
 ## Overview
 
-**repo-release** helps you generate changelogs, bump versions, and publish GitHub releases + npm packages for your monorepo (sub)projects.
+**repo-release** helps you generate changelogs, bump versions, and publish GitHub releases, npm packages and Rust crates for your monorepo (sub)projects.
 
 ## CLI Usage and Features
 
@@ -51,9 +51,38 @@ npx repo-release --pkg my-package --bump --release --push --publish --dry-run
 - Prerelease versions such as `2.0.0-rc.1` are marked as prereleases on GitHub. npm uses `next` instead of `latest` for them. Set `publish.tag` or the package's `publishConfig.tag` to another channel such as `canary` to override `next`.
 - Packages are published with public access unless `publishConfig.access` says otherwise. When releasing an older line, set `publish.tag` or `publishConfig.tag` (e.g. `v1-lts`): npm refuses to move `latest` back to a lower version.
 - GitHub release sync defaults to the value of `--push`. Use `--no-github` to push without creating a GitHub release. `--github` without `--push` is refused, because GitHub would create the missing tag on the wrong commit.
-- `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. Configure npm authentication separately.
+- `--publish` publishes to npm when used with `--release`. Private workspace packages skip this step. [Rust crates](#rust-crates) go to crates.io. Configure npm authentication separately.
   In a pnpm workspace, a package whose dependencies use `workspace:` or `catalog:` ranges is packed with `pnpm pack` before the release commit, and npm publishes that tarball with the real versions. This runs `prepublishOnly`, but not the `publish` and `postpublish` scripts. Other packages are published by npm directly. Elsewhere such ranges stop the release.
   Pass each npm option and value as a separate entry in `publish.args`, for example `["--userconfig", "some folder/.npmrc"]`. Values are passed literally. Remove any shell quoting you previously added around paths.
+
+### Rust crates
+
+A workspace package can hold a Rust crate: put a `package.json` beside its `Cargo.toml`, with the same version. A release then
+
+- writes the new version to `Cargo.toml` too, and to `Cargo.lock` if you commit it,
+- with `--publish`, builds the crate before it tags the release, and runs `cargo publish` after the push.
+
+Set `"private": true` in its `package.json`, unless the package is also for npm. The names may differ: the tag uses the one of `package.json`, crates.io the one of `Cargo.toml`. A crate with `publish = false` is left alone. A version shared through the Cargo workspace is refused, because each package has its own.
+
+`cargo` takes its credentials from `cargo login` or `CARGO_REGISTRY_TOKEN`. In GitHub Actions, [trusted publishing](https://crates.io/docs/trusted-publishing) needs no stored token, but only works once the first version was published with one:
+
+```yaml
+permissions:
+  contents: write
+  id-token: write
+steps:
+  # ...checkout with `fetch-depth: 0`, Node, install, a git user for the commit
+  - uses: rust-lang/crates-io-auth-action@v1
+    id: crates-io
+  - run: npx repo-release --pkg my-crate --bump --release --push --publish
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
+```
+
+Each run releases one package. When crates of one workspace depend on each other, release the dependency first. If a dependent crate does not accept the new version, cargo stops the release: allow it first, for example with `version = ">=0.1, <0.3"`. Such a range does not cover prereleases.
+
+### Shortcut
 
 E.g.: for fast shortcut usage, you can create a `repo-release` script at your monorepo root for `npx -y repo-release@latest --release --bump --push --pkg=`, you can then `pnpm run repo-release <pkg-name> --publish` or `npm run repo-release -- <pkg-name> --publish` to release/publish a package in your monorepo.
 

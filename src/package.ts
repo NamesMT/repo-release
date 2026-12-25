@@ -1,11 +1,13 @@
 import type { ChangelogConfig, GitCommit, ResolvedChangelogConfig } from 'changelogen'
 import type { PackageJson } from 'pkg-types'
+import type { Crate } from './cargo'
 import { existsSync, promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { bumpVersion, determineSemverChange, generateMarkDown, loadChangelogConfig, parseCommits } from 'changelogen'
 import consola from 'consola'
 import { join } from 'pathe'
 import semver from 'semver'
+import { bumpCrate, cargoPublish, readCrate, verifyCrate } from './cargo'
 import { getGitDiff, git } from './git'
 import { githubRelease } from './github'
 import { isPnpmWorkspace, npmPublish, npmPublishFlags, pnpmPack, readPackageJSON, workspaceRanges } from './npm'
@@ -33,6 +35,9 @@ interface ReleasePlan {
   destination?: { remote: string, branch: string }
   syncGithub: boolean
   publish: boolean
+  /** The Rust crate in the package's directory, released with the same version. */
+  crate?: Crate
+  publishCrate: boolean
   /** npm cannot publish this package from its directory, only from a pnpm tarball. */
   pack: boolean
 }
@@ -120,6 +125,20 @@ async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
       throw new Error(`${version} is not greater than ${pkg.version}`)
   }
 
+  const crate = await readCrate(config.path)
+  if (crate && crate.version !== pkg.version)
+    throw new Error(`Cargo.toml has version ${crate.version}, but package.json has ${pkg.version}. Set both to the same version first`)
+  const publishCrate = Boolean(config.release && config.publish && crate)
+  if (publishCrate && crate!.missing.length > 0)
+    throw new Error(`crates.io needs a ${crate!.missing.join(' and a ')} in ${crate!.manifest}`)
+  if (crate && config.release) {
+    // The lockfile becomes part of the release commit. The rest would be uploaded, but not be in the tag.
+    const files = [crate.lockfile, ...publishCrate ? [config.path, ...crate.shared] : []].filter(file => typeof file === 'string')
+    const changed = files.length > 0 && git(['--literal-pathspecs', 'status', '--porcelain', '--', ...files], config.cwd).trimEnd()
+    if (changed)
+      throw new Error(`Commit or remove these changes first:\n${changed}`)
+  }
+
   const rawCommits = getGitDiff(
     latestTag,
     'HEAD',
@@ -149,20 +168,22 @@ async function planRelease(config: ProcessPackageConfig): Promise<ReleasePlan> {
   if (ranges.length > 0 && !await isPnpmWorkspace(config.path))
     throw new Error(`npm cannot publish ${ranges.join(', ')}. Outside a pnpm workspace, use plain version ranges`)
 
-  return { config, changelogenConfig, pkg, commits, tag, markdown, destination, syncGithub, publish, pack: ranges.length > 0 }
+  return { config, changelogenConfig, pkg, commits, tag, markdown, destination, syncGithub, publish, crate, publishCrate, pack: ranges.length > 0 }
 }
 
 /**
  * Writes, packs, commits and tags the release locally, or leaves the repository as it was.
  * Returns the tarball when a pack directory is given.
  */
-async function prepareRelease({ config, changelogenConfig, commits, tag, markdown }: ReleasePlan, packDirectory?: string): Promise<string | undefined> {
+async function prepareRelease({ config, changelogenConfig, commits, tag, markdown, crate, publishCrate }: ReleasePlan, packDirectory?: string): Promise<string | undefined> {
   const { output, templates, newVersion, signTags } = changelogenConfig
   const fill = (template: string): string => template.replaceAll('{{newVersion}}', newVersion!)
-  const files = [output, `${config.path}/package.json`].filter(file => typeof file === 'string')
+  const files = [output, `${config.path}/package.json`, crate?.manifest, crate?.lockfile].filter(file => typeof file === 'string')
   const restore = await snapshot(files, config.cwd)
   try {
     await bumpVersion(commits, changelogenConfig)
+    if (crate)
+      await bumpCrate(crate, newVersion!, config.path)
     if (typeof output === 'string')
       await writeChangelog(output, markdown)
 
@@ -170,6 +191,8 @@ async function prepareRelease({ config, changelogenConfig, commits, tag, markdow
 
     git(['--literal-pathspecs', 'add', '--', ...files], config.cwd)
     git(['--literal-pathspecs', 'commit', '--only', '-m', fill(templates.commitMessage!), '--', ...files], config.cwd)
+    if (crate && publishCrate)
+      await verifyCrate(crate, config.path)
     git(['tag', signTags ? '-s' : '-a', '-m', fill(templates.tagMessage!), '--', tag], config.cwd)
     return tarball
   }
@@ -179,7 +202,7 @@ async function prepareRelease({ config, changelogenConfig, commits, tag, markdow
   }
 }
 
-async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, destination, syncGithub, publish }: ReleasePlan, tarball?: string): Promise<void> {
+async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, destination, syncGithub, publish, crate, publishCrate }: ReleasePlan, tarball?: string): Promise<void> {
   if (destination) {
     const refs = [`HEAD:${destination.branch}`, `refs/tags/${tag}`]
     try {
@@ -199,6 +222,16 @@ async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, d
     })
   }
 
+  // Before npm, whose scripts may write files that cargo would refuse.
+  if (crate && publishCrate) {
+    try {
+      await cargoPublish(crate, config.path)
+    }
+    catch (cause) {
+      throw new Error(`cargo publish failed for ${tag}. Check whether ${crate.name} ${changelogenConfig.newVersion} is on the registry. If not, retry from the tag with cargo publish --package ${crate.name}. The version bump has already run.${publish ? ' Then publish to npm, which has not run.' : ''}`, { cause })
+    }
+  }
+
   if (publish) {
     try {
       await npmPublish(changelogenConfig, tarball)
@@ -209,12 +242,13 @@ async function publishRelease({ config, changelogenConfig, pkg, tag, markdown, d
   }
 }
 
-function describePlan({ config, changelogenConfig, pkg, tag, destination, syncGithub, publish, pack }: ReleasePlan): string {
+function describePlan({ config, changelogenConfig, pkg, tag, destination, syncGithub, publish, crate, publishCrate, pack }: ReleasePlan): string {
   const prerelease = semver.prerelease(changelogenConfig.newVersion!)
   const steps = [
     `commit ${pkg.version} -> ${changelogenConfig.newVersion} and tag ${tag}`,
     destination && `push the commit and tag to ${destination.remote} ${destination.branch}`,
     syncGithub && `create a GitHub ${prerelease ? 'prerelease' : 'release'} on ${changelogenConfig.repo!.repo}`,
+    publishCrate && `cargo publish ${crate!.name}@${changelogenConfig.newVersion}`,
     publish && `npm publish ${npmPublishFlags(changelogenConfig, pkg).join(' ')}${pack ? ' (tarball from pnpm pack)' : ''}`,
     config.publish && !publish && 'skip npm, the package is private',
   ]
